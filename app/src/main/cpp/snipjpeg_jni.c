@@ -1,0 +1,298 @@
+/*
+ * SnipJPEG native bridge: lossless JPEG cropping via libjpeg-turbo.
+ *
+ * The crop uses the same pipeline as jpegtran: read the source as DCT
+ * coefficients, copy the requested (iMCU-aligned) block region verbatim,
+ * and write it back with the original quantization/Huffman tables - no
+ * recompression, hence lossless.
+ *
+ * EXIF (APP1) / ICC (APP2) / comment (0xFE) segments are walked from the
+ * source and re-injected into the output, since jcopy marker support is
+ * disabled here (deterministic metadata preservation).
+ */
+#include <jni.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <setjmp.h>
+#include <android/log.h>
+
+#include "jpeglib.h"
+#include "transupp.h"
+
+#define NLOG_TAG "SnipJPEG-NATIVE"
+
+/* ---------- libjpeg error trapping ---------- */
+
+typedef struct {
+    struct jpeg_error_mgr pub;
+    jmp_buf *jmpbuf;
+} snip_error_mgr;
+
+static void snip_error_exit(j_common_ptr cinfo) {
+    char buf[JMSG_LENGTH_MAX];
+    (*(cinfo->err->format_message))(cinfo, buf);
+    __android_log_print(ANDROID_LOG_ERROR, NLOG_TAG, "libjpeg error: %s", buf);
+    snip_error_mgr *err = (snip_error_mgr *)cinfo->err;
+    longjmp(*err->jmpbuf, 1);
+}
+
+static void snip_output_message(j_common_ptr cinfo) {
+    char buf[JMSG_LENGTH_MAX];
+    (*(cinfo->err->format_message))(cinfo, buf);
+    __android_log_print(ANDROID_LOG_WARN, NLOG_TAG, "libjpeg: %s", buf);
+}
+
+/* ---------- metadata preserved across crop (EXIF / ICC / COM) ---------- */
+
+typedef struct {
+    unsigned char *exif;
+    size_t exif_len;
+    unsigned char *com;
+    size_t com_len;
+    unsigned char **icc;
+    size_t *icc_len;
+    int icc_count;
+} snip_meta;
+
+static void snip_meta_free(snip_meta *m) {
+    free(m->exif);
+    free(m->com);
+    for (int i = 0; i < m->icc_count; i++) free(m->icc[i]);
+    free(m->icc);
+    free(m->icc_len);
+    memset(m, 0, sizeof(*m));
+}
+
+/* Walk JPEG segments up to SOS, stashing EXIF(APP1)/ICC(APP2)/COM payloads. */
+static int snip_meta_walk(const char *path, snip_meta *m) {
+    memset(m, 0, sizeof(*m));
+    FILE *f = fopen(path, "rb");
+    if (f == NULL) return -1;
+
+    int c1 = fgetc(f);
+    int c2 = fgetc(f);
+    if (c1 != 0xFF || c2 != 0xD8) { fclose(f); return -1; } /* SOI */
+
+    for (;;) {
+        int c = fgetc(f);
+        if (c != 0xFF) break;
+        while ((c = fgetc(f)) == 0xFF) { /* fill bytes */ }
+        if (c == EOF) break;
+        if (c == 0xD9 || c == 0xDA) break; /* EOI / SOS: entropy data follows */
+        if ((c >= 0xD0 && c <= 0xD7) || c == 0x01) continue; /* standalone markers */
+
+        unsigned char lenbuf[2];
+        if (fread(lenbuf, 1, 2, f) != 2) break;
+        long len = ((long)lenbuf[0] << 8) | lenbuf[1];
+        if (len < 2) break;
+        long payload_len = len - 2;
+        unsigned char *buf = (unsigned char *)malloc((size_t)payload_len);
+        if (buf == NULL) break;
+        if ((long)fread(buf, 1, (size_t)payload_len, f) != payload_len) {
+            free(buf);
+            break;
+        }
+
+        if (c == 0xE1 && payload_len >= 6 && memcmp(buf, "Exif\0\0", 6) == 0) {
+            m->exif = buf;
+            m->exif_len = (size_t)payload_len;
+            buf = NULL;
+        } else if (c == 0xE2 && payload_len >= 12 && memcmp(buf, "ICC_PROFILE", 11) == 0) {
+            unsigned char **n_icc =
+                (unsigned char **)realloc(m->icc, (size_t)(m->icc_count + 1) * sizeof(*n_icc));
+            size_t *n_len =
+                (size_t *)realloc(m->icc_len, (size_t)(m->icc_count + 1) * sizeof(*n_len));
+            if (n_icc != NULL && n_len != NULL) {
+                m->icc = n_icc;
+                m->icc_len = n_len;
+                m->icc[m->icc_count] = buf;
+                m->icc_len[m->icc_count] = (size_t)payload_len;
+                m->icc_count++;
+                buf = NULL;
+            }
+        } else if (c == 0xFE) {
+            unsigned char *n = (unsigned char *)realloc(m->com, m->com_len + (size_t)payload_len);
+            if (n != NULL) {
+                m->com = n;
+                memcpy(m->com + m->com_len, buf, (size_t)payload_len);
+                m->com_len += (size_t)payload_len;
+                buf = NULL;
+            }
+        }
+        free(buf);
+    }
+    fclose(f);
+    return 0;
+}
+
+static void snip_meta_write(j_compress_ptr cinfo, const snip_meta *m) {
+    if (m->exif != NULL)
+        jpeg_write_marker(cinfo, JPEG_APP0 + 1, m->exif, (unsigned int)m->exif_len);
+    for (int i = 0; i < m->icc_count; i++)
+        jpeg_write_marker(cinfo, JPEG_APP0 + 2, m->icc[i], (unsigned int)m->icc_len[i]);
+    if (m->com != NULL)
+        jpeg_write_marker(cinfo, JPEG_COM, m->com, (unsigned int)m->com_len);
+}
+
+/* ---------- internal implementations ---------- */
+
+/* result: [width, height, iMCU width px, iMCU height px, progressive(0/1)] */
+static int do_read_info(const char *path, int result[5]) {
+    struct jpeg_decompress_struct cinfo;
+    snip_error_mgr jerr;
+    FILE *fp = NULL;
+    int rc = -1;
+    int created = 0;
+    jmp_buf jmp;
+
+    memset(&jerr, 0, sizeof(jerr));
+    memset(&cinfo, 0, sizeof(cinfo));
+    cinfo.err = jpeg_std_error(&jerr.pub);
+    jerr.pub.error_exit = snip_error_exit;
+    jerr.pub.output_message = snip_output_message;
+
+    if (setjmp(jmp) != 0) goto cleanup;
+    jerr.jmpbuf = &jmp;
+
+    jpeg_create_decompress(&cinfo);
+    created = 1;
+    fp = fopen(path, "rb");
+    if (fp == NULL) goto cleanup;
+    jpeg_stdio_src(&cinfo, fp);
+    jpeg_read_header(&cinfo, TRUE);
+
+    result[0] = (int)cinfo.image_width;
+    result[1] = (int)cinfo.image_height;
+    int hs = (cinfo.num_components == 1) ? 1 : cinfo.max_h_samp_factor;
+    int vs = (cinfo.num_components == 1) ? 1 : cinfo.max_v_samp_factor;
+    /* iMCU size in samples: max sampling factor x DCT block size.
+     * (Lossless coefficient copying never scales the DCT, so DCTSIZE always
+     *  applies; field names for scaled sizes differ across JPEG_LIB_VERSION.) */
+    result[2] = hs * DCTSIZE; /* iMCU width in samples */
+    result[3] = vs * DCTSIZE; /* iMCU height in samples */
+    result[4] = cinfo.progressive_mode ? 1 : 0;
+    rc = 0;
+
+cleanup:
+    if (fp != NULL) fclose(fp);
+    if (created) jpeg_destroy_decompress(&cinfo);
+    return rc;
+}
+
+static int do_crop(const char *src, const char *dst, int x, int y, int w, int h) {
+    struct jpeg_decompress_struct srcinfo;
+    struct jpeg_compress_struct dstinfo;
+    snip_error_mgr jerr_s, jerr_d;
+    jpeg_transform_info xopt;
+    snip_meta meta;
+    jvirt_barray_ptr *src_coefs = NULL;
+    jvirt_barray_ptr *dst_coefs = NULL;
+    FILE *fs = NULL;
+    FILE *fd = NULL;
+    int rc = -1;
+    int src_created = 0, dst_created = 0;
+    jmp_buf jmp;
+    char spec[64];
+
+    memset(&srcinfo, 0, sizeof(srcinfo));
+    memset(&dstinfo, 0, sizeof(dstinfo));
+    memset(&jerr_s, 0, sizeof(jerr_s));
+    memset(&jerr_d, 0, sizeof(jerr_d));
+    memset(&xopt, 0, sizeof(xopt));
+
+    srcinfo.err = jpeg_std_error(&jerr_s.pub);
+    jerr_s.pub.error_exit = snip_error_exit;
+    jerr_s.pub.output_message = snip_output_message;
+    dstinfo.err = jpeg_std_error(&jerr_d.pub);
+    jerr_d.pub.error_exit = snip_error_exit;
+    jerr_d.pub.output_message = snip_output_message;
+
+    if (setjmp(jmp) != 0) goto cleanup;
+    jerr_s.jmpbuf = &jmp;
+    jerr_d.jmpbuf = &jmp;
+
+    if (snip_meta_walk(src, &meta) != 0) goto cleanup;
+
+    jpeg_create_decompress(&srcinfo);
+    src_created = 1;
+    fs = fopen(src, "rb");
+    if (fs == NULL) goto cleanup;
+    jpeg_stdio_src(&srcinfo, fs);
+    /* marker copy handled manually (see snip_meta_*) */
+    jcopy_markers_setup(&srcinfo, JCOPYOPT_NONE);
+    jpeg_read_header(&srcinfo, TRUE);
+
+    snprintf(spec, sizeof(spec), "%dx%d+%d+%d", w, h, x, y);
+    if (!jtransform_parse_crop_spec(&xopt, spec)) goto cleanup;
+    if (!jtransform_request_workspace(&srcinfo, &xopt)) goto cleanup;
+
+    /* read source as DCT coefficients */
+    src_coefs = jpeg_read_coefficients(&srcinfo);
+
+    /* destination inherits source tables; adjust for the crop region */
+    jpeg_create_compress(&dstinfo);
+    dst_created = 1;
+    jpeg_copy_critical_parameters(&srcinfo, &dstinfo);
+    dst_coefs = jtransform_adjust_parameters(&srcinfo, &dstinfo, src_coefs, &xopt);
+
+    /* coefficients are fully consumed; close the input before writing */
+    fclose(fs);
+    fs = NULL;
+
+    fd = fopen(dst, "wb");
+    if (fd == NULL) goto cleanup;
+    jpeg_stdio_dest(&dstinfo, fd);
+    jpeg_write_coefficients(&dstinfo, dst_coefs);
+    snip_meta_write(&dstinfo, &meta);
+    jtransform_execute_transformation(&srcinfo, &dstinfo, src_coefs, &xopt);
+    jpeg_finish_compress(&dstinfo);
+    rc = 0;
+
+cleanup:
+    if (fs != NULL) fclose(fs);
+    if (fd != NULL) fclose(fd);
+    if (dst_created) jpeg_destroy_compress(&dstinfo);
+    if (src_created) jpeg_destroy_decompress(&srcinfo);
+    snip_meta_free(&meta);
+    (void)src_coefs;
+    (void)dst_coefs;
+    return rc;
+}
+
+/* ---------- JNI entry points ---------- */
+
+JNIEXPORT jintArray JNICALL
+Java_com_amesingularity_snipjpeg_jni_NativeBridge_readInfo(JNIEnv *env, jclass clazz,
+                                                           jstring path) {
+    (void)clazz;
+    const char *p = (*env)->GetStringUTFChars(env, path, NULL);
+    if (p == NULL) return NULL;
+    int result[5];
+    int rc = do_read_info(p, result);
+    (*env)->ReleaseStringUTFChars(env, path, p);
+    if (rc != 0) return NULL;
+    jintArray arr = (*env)->NewIntArray(env, 5);
+    if (arr == NULL) return NULL;
+    (*env)->SetIntArrayRegion(env, arr, 0, 5, result);
+    return arr;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_amesingularity_snipjpeg_jni_NativeBridge_crop(JNIEnv *env, jclass clazz,
+                                                       jstring jsrc, jstring jdst,
+                                                       jint x, jint y,
+                                                       jint w, jint h) {
+    (void)clazz;
+    const char *src = (*env)->GetStringUTFChars(env, jsrc, NULL);
+    const char *dst = (*env)->GetStringUTFChars(env, jdst, NULL);
+    if (src == NULL || dst == NULL) {
+        if (src != NULL) (*env)->ReleaseStringUTFChars(env, jsrc, src);
+        if (dst != NULL) (*env)->ReleaseStringUTFChars(env, jdst, dst);
+        return -2;
+    }
+    int rc = do_crop(src, dst, (int)x, (int)y, (int)w, (int)h);
+    (*env)->ReleaseStringUTFChars(env, jsrc, src);
+    (*env)->ReleaseStringUTFChars(env, jdst, dst);
+    return rc;
+}

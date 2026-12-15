@@ -1,0 +1,27 @@
+package com.amesingularity.snipjpeg.jni
+
+/**
+ * libjpeg-turbo への JNI ブリッジ。
+ * クロップは DCT 係数のコピーによるロスレス変換（再圧縮なし）。
+ */
+object NativeBridge {
+
+    init {
+        System.loadLibrary("snipjpeg")
+    }
+
+    /**
+     * JPEG ヘッダ情報を読む。
+     *
+     * @return `[width, height, iMCU幅px, iMCU高さpx, progressive(0/1)]`
+     */
+    external fun readInfo(path: String): IntArray
+
+    /**
+     * ロスレス切り抜き（ソースピクセル空間）。
+     *
+     * @param x,y,width,height ソースピクセル座標・サイズ（iMCU整列であること）
+     * @return 0 = 成功、それ以外 = 失敗
+     */
+    external fun crop(srcPath: String, dstPath: String, x: Int, y: Int, width: Int, height: Int): Int
+}
