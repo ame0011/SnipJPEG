@@ -30,16 +30,14 @@ fun SnipNavHost(navController: NavHostController = rememberNavController()) {
     NavHost(
         navController = navController,
         startDestination = Routes.START,
-        // Android 標準の横スライド：進む = 下層から右へ入る、戻る = 上層が右へ退く。
-        // 下層は静的（システム標準の predictive back 挙動に準拠）。
-        enterTransition = { slideInHorizontally() },
+        // 進む = 下層から右へ入る、戻る = 上層が右へ退く。
+        enterTransition = { slideInHorizontally(initialOffsetX = { it }) },
         exitTransition = { ExitTransition.None },
         popEnterTransition = { EnterTransition.None },
-        popExitTransition = { slideOutHorizontally() },
-        // predictive back はジェスチャー progress に応じてトランジションが
-        // 比例再生されるため、full-width スライドを返せば指に追従する。
+        popExitTransition = { slideOutHorizontally(targetOffsetX = { it }) },
+        // predictive back も同じ向き
         predictivePopEnterTransition = { _ -> EnterTransition.None },
-        predictivePopExitTransition = { _ -> slideOutHorizontally() },
+        predictivePopExitTransition = { _ -> slideOutHorizontally(targetOffsetX = { it }) },
     ) {
         composable(Routes.START) {
             StartRoute(
