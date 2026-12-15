@@ -218,10 +218,14 @@ private fun CropGestureLayer(
     val onCropChangedState by rememberUpdatedState(onCropChanged)
     val handleRadiusPx = with(LocalDensity.current) { 28.dp.toPx() }
 
-    var mode by remember { mutableStateOf(0) } // 0=本体, 1=TL, 2=TR, 3=BR, 4=BL
-
     Box(
         modifier = modifier.pointerInput(Unit) {
+            // ドラッグ開始時の crop と累積オフセットを基準にする:
+            // 1フレーム内に複数イベントが届いても差分を失わず、丸めも合計に1回だけ。
+            var mode = 0 // 0=本体, 1=TL, 2=TR, 3=BR, 4=BL
+            var startCrop = Rect()
+            var accX = 0f
+            var accY = 0f
             detectDragGestures(
                 onDragStart = { pos ->
                     val dc = dispCropState
@@ -237,15 +241,22 @@ private fun CropGestureLayer(
                         hypot(pos.x - cl, pos.y - cb) < handleRadiusPx -> 4
                         else -> 0
                     }
+                    startCrop = cropState
+                    accX = 0f
+                    accY = 0f
                 },
                 onDrag = { change, amount ->
                     change.consume()
+                    accX += amount.x
+                    accY += amount.y
+                    // 画面px → ソースpx（scale はソース1pxあたりの画面px）
+                    val s = scaleState
                     val (sdx, sdy) = OrientationMapper.deltaToSource(
-                        amount.x, amount.y, sourceState.orientation,
+                        accX / s, accY / s, sourceState.orientation,
                     )
                     val si = sdx.roundToInt()
                     val sj = sdy.roundToInt()
-                    val c = cropState
+                    val c = startCrop
                     val next = when (mode) {
                         1 -> Rect(c.left + si, c.top + sj, c.right, c.bottom)
                         2 -> Rect(c.left, c.top + sj, c.right + si, c.bottom)
