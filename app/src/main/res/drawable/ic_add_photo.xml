@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 「画像を選択」ボタン用：写真フレーム＋山＋太陽＋プラス -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- 写真フレーム -->
+    <path
+        android:pathData="M7,7.5 L17,7.5 Q18.5,7.5 18.5,9 L18.5,16 Q18.5,17.5 17,17.5 L7,17.5 Q5.5,17.5 5.5,16 L5.5,9 Q5.5,7.5 7,7.5 Z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.7"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- 太陽 -->
+    <path
+        android:pathData="M8,10.2 a1.1,1.1 0 1,0 2.2,0 a1.1,1.1 0 1,0 -2.2,0"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.4" />
+    <!-- 山 -->
+    <path
+        android:pathData="M6.5,16 L10,12.2 L12.3,14.6 L15,11.4 L17.5,14.2"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- プラス（追加） -->
+    <path
+        android:pathData="M19.5,3 L19.5,7 M17.5,5 L21.5,5"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.7"
+        android:strokeLineCap="round" />
+</vector>

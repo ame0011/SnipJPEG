@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- JPEGばさみのアイコン：ティール背景に白いハサミ -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 24x24 のデザインを 2.75 倍してセーフゾーン (中央 66x66) に配置 -->
+    <group
+        android:translateX="21"
+        android:translateY="21"
+        android:scaleX="2.75"
+        android:scaleY="2.75">
+        <!-- 刃（交差する2本） -->
+        <path
+            android:pathData="M7,17 L16.5,4.5 M17,17 L7.5,4.5"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="1.8"
+            android:strokeLineCap="round" />
+        <!-- 持ち手（左） -->
+        <path
+            android:pathData="M3.2,19 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="1.8" />
+        <!-- 持ち手（右） -->
+        <path
+            android:pathData="M16.2,19 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="1.8" />
+    </group>
+</vector>

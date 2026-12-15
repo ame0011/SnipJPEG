@@ -1,0 +1,4 @@
+<resources>
+    <!-- Compose が描画するため、Activity のテーマは ActionBar なしのシンプルなもの -->
+    <style name="Theme.SnipJPEG" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>
