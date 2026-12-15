@@ -2,6 +2,7 @@ package com.amesingularity.snipjpeg.ui.crop
 
 import android.content.Intent
 import android.graphics.Rect
+import android.os.Build
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
@@ -23,6 +24,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,8 +39,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -64,6 +69,38 @@ fun CropEditorScreen(vm: CropViewModel, state: CropViewModel.UiState.Editor) {
 
     val (dispW, dispH) =
         OrientationMapper.displaySize(source.width, source.height, source.orientation)
+
+    // 画面端の戻るジェスチャー誤爆対策: 画像表示領域をシステムジェスチャー排除領域として宣言する。
+    // View.setSystemGestureExclusionRects は API 29+ のため、それ未満は従来動作のまま。
+    val view = LocalView.current
+    var imageBounds by remember { mutableStateOf<Rect?>(null) }
+    // ハンドルは画像 Box の境界をまたいで描かれるため、排除領域は Box から
+    // ハンドルのヒット半径（28dp）外側へ拡張する。
+    val marginPx = with(density) { 28.dp.toPx() }
+    DisposableEffect(view, imageBounds) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val b = imageBounds
+            view.setSystemGestureExclusionRects(
+                if (b != null) {
+                    listOf(
+                        Rect(
+                            (b.left - marginPx).toInt().coerceAtLeast(0),
+                            (b.top - marginPx).toInt().coerceAtLeast(0),
+                            (b.right + marginPx).toInt().coerceAtMost(view.width),
+                            (b.bottom + marginPx).toInt().coerceAtMost(view.height),
+                        ),
+                    )
+                } else {
+                    emptyList()
+                },
+            )
+        }
+        onDispose {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                view.setSystemGestureExclusionRects(emptyList())
+            }
+        }
+    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -101,7 +138,18 @@ fun CropEditorScreen(vm: CropViewModel, state: CropViewModel.UiState.Editor) {
                 Box(
                     modifier = Modifier
                         .size(width = imgWdp, height = imgHdp)
-                        .align(Alignment.Center),
+                        .align(Alignment.Center)
+                        .onGloballyPositioned { coords ->
+                            // 排除領域は view 座標系で渡す（edge-to-edge のため window と同座標）
+                            val p = coords.positionInWindow()
+                            val r = Rect(
+                                p.x.toInt(),
+                                p.y.toInt(),
+                                (p.x + coords.size.width).toInt(),
+                                (p.y + coords.size.height).toInt(),
+                            )
+                            if (imageBounds != r) imageBounds = r
+                        },
                 ) {
                     AsyncImage(
                         model = File(source.path),
