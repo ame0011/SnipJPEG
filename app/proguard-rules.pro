@@ -11,3 +11,9 @@
 #-keepclassmembers class fqcn.of.javascript.interface.for.webview {
 #   public *;
 #}
+
+# JNI: libsnipjpeg が Java_com_amesingularity_snipjpeg_jni_NativeBridge_* で
+# 名前解決するため、クラス名と native メソッド名を維持する。
+-keep class com.amesingularity.snipjpeg.jni.NativeBridge {
+    native <methods>;
+}
