@@ -11,13 +11,15 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.amesingularity.snipjpeg.ui.about.AboutScreen
 import com.amesingularity.snipjpeg.ui.crop.CropEditorRoute
 import com.amesingularity.snipjpeg.ui.screen.StartRoute
 
-/** ナビゲーションルートの定義。3画面目（About 等）は composable を1つ追加するだけで拡張できる。 */
+/** ナビゲーションルートの定義。 */
 object Routes {
     const val START = "start"
     const val CROP = "crop/{sourcePath}"
+    const val ABOUT = "about"
 
     /** キャッシュパスは "/" を含むため、ルート埋め込み前に URL エンコードする。 */
     fun crop(sourcePath: String) = "crop/${Uri.encode(sourcePath)}"
@@ -42,7 +44,11 @@ fun SnipNavHost(navController: NavHostController = rememberNavController()) {
         composable(Routes.START) {
             StartRoute(
                 onImageReady = { path -> navController.navigate(Routes.crop(path)) },
+                onAbout = { navController.navigate(Routes.ABOUT) },
             )
+        }
+        composable(Routes.ABOUT) {
+            AboutScreen(onBack = { navController.popBackStack() })
         }
         composable(Routes.CROP) { entry ->
             // ナビゲーションライブラリが既にデコード済みの場合でも、明示デコードは冪等

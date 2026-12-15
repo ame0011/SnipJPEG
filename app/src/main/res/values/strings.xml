@@ -2,6 +2,8 @@
 <resources>
     <string name="app_name">JPEGばさみ</string>
     <string name="title_crop">切り抜き</string>
+    <string name="title_about">About</string>
+    <string name="version_format">バージョン %1$s</string>
     <string name="back">戻る</string>
     <string name="select_image_to_start">画像を選択して開始</string>
     <string name="select_image">画像を選択</string>

@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,8 +19,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -45,7 +49,7 @@ import com.amesingularity.snipjpeg.ui.shape.SquircleShape
  * 画像の読み込みが成功すると StartRoute を離れ、エディタへ遷移する。
  */
 @Composable
-fun StartRoute(onImageReady: (String) -> Unit) {
+fun StartRoute(onImageReady: (String) -> Unit, onAbout: () -> Unit) {
     val vm: StartViewModel = viewModel()
     val errorMessage by vm.errorMessage.collectAsStateWithLifecycle()
     LaunchedEffect(vm) {
@@ -55,6 +59,7 @@ fun StartRoute(onImageReady: (String) -> Unit) {
         onPickImage = vm::onImagePicked,
         errorMessage = errorMessage,
         onErrorShown = vm::consumeError,
+        onAbout = onAbout,
     )
 }
 
@@ -66,6 +71,7 @@ fun StartScreen(
     onPickImage: (Uri) -> Unit,
     errorMessage: String?,
     onErrorShown: () -> Unit,
+    onAbout: () -> Unit,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(errorMessage) {
@@ -99,12 +105,26 @@ fun StartScreen(
                 .navigationBarsPadding()
                 .padding(horizontal = 24.dp),
         ) {
-        Text(
-            text = stringResource(R.string.title_crop),
-            style = MaterialTheme.typography.headlineMedium,
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.padding(top = 16.dp, bottom = 8.dp),
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 16.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.title_crop),
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = onAbout) {
+                Icon(
+                    imageVector = Icons.Filled.Info,
+                    contentDescription = stringResource(R.string.title_about),
+                    tint = MaterialTheme.colorScheme.onBackground,
+                )
+            }
+        }
 
         Box(
             modifier = Modifier
