@@ -3,6 +3,7 @@ package com.amesingularity.snipjpeg.ui.crop
 import android.content.Intent
 import android.graphics.Rect
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
@@ -14,15 +15,19 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -44,6 +49,7 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -57,6 +63,7 @@ import kotlin.math.roundToInt
 /**
  * クロップエディタ：画像表示＋MCUスナップする切り抜き枠（移動＋4隅リサイズ）＋適用。
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CropEditorScreen(vm: CropViewModel, state: CropViewModel.UiState.Editor) {
     val source = state.source
@@ -66,6 +73,10 @@ fun CropEditorScreen(vm: CropViewModel, state: CropViewModel.UiState.Editor) {
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var applying by remember { mutableStateOf(false) }
+
+    // システム戻る（ジェスチャー／ハードウェア）もトップバーの戻るボタンと同じく開始画面へ。
+    // この画面は Editor 状態のときだけコンポーズされるため有効条件は不要。
+    BackHandler { vm.backToStart() }
 
     val (dispW, dispH) =
         OrientationMapper.displaySize(source.width, source.height, source.orientation)
@@ -103,6 +114,24 @@ fun CropEditorScreen(vm: CropViewModel, state: CropViewModel.UiState.Editor) {
     }
 
     Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(text = stringResource(R.string.title_crop)) },
+                navigationIcon = {
+                    IconButton(onClick = { vm.backToStart() }) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_arrow_back),
+                            contentDescription = stringResource(R.string.back),
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onBackground,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground,
+                ),
+            )
+        },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
@@ -110,16 +139,8 @@ fun CropEditorScreen(vm: CropViewModel, state: CropViewModel.UiState.Editor) {
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .statusBarsPadding()
                 .padding(horizontal = 16.dp),
         ) {
-            Text(
-                text = stringResource(R.string.title_crop),
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.padding(top = 8.dp, bottom = 8.dp),
-            )
-
             BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 val areaW = constraints.maxWidth.toFloat()
                 val areaH = constraints.maxHeight.toFloat()
