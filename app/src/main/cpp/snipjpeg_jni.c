@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdint.h>
 #include <setjmp.h>
 #include <android/log.h>
 
@@ -135,10 +136,53 @@ static void snip_meta_write(j_compress_ptr cinfo, const snip_meta *m) {
         jpeg_write_marker(cinfo, JPEG_COM, m->com, (unsigned int)m->com_len);
 }
 
+/* ---------- EXIF orientation parsing (IFD0 tag 0x0112) ---------- */
+
+static uint16_t rd16(const unsigned char *p, int little) {
+    return little
+               ? (uint16_t)(p[0] | ((uint16_t)p[1] << 8))
+               : (uint16_t)((p[0] << 8) | p[1]);
+}
+
+static uint32_t rd32(const unsigned char *p, int little) {
+    return little
+               ? (uint32_t)(p[0] | ((uint32_t)p[1] << 8) |
+                            ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24))
+               : (uint32_t)((p[0] << 24) | (p[1] << 16) | (p[2] << 8) | p[3]);
+}
+
+/** APP1 Exif ペイロード（先頭に "Exif\0\0"）から Orientation を読む。既定 1。 */
+static int parse_orientation(const unsigned char *exif, size_t len) {
+    if (len < 6 + 8) return 1;
+    /* "Exif\0\0" を飛ばした先が TIFF ヘッダ（バイトオーダー在此） */
+    const unsigned char *tiff = exif + 6;
+    int little;
+    if (tiff[0] == 'I' && tiff[1] == 'I') little = 1;
+    else if (tiff[0] == 'M' && tiff[1] == 'M') little = 0;
+    else return 1;
+
+    const size_t tlen = len - 6;
+    if (rd16(tiff + 2, little) != 42) return 1;
+    const uint32_t ifd0 = rd32(tiff + 4, little);
+    if (ifd0 + 2 > tlen) return 1;
+    const uint16_t count = rd16(tiff + ifd0, little);
+    for (uint16_t i = 0; i < count; i++) {
+        const unsigned char *e = tiff + ifd0 + 2 + (uint32_t)i * 12;
+        if (e + 12 > tiff + tlen) break;
+        if (rd16(e, little) == 0x0112) {
+            const uint16_t type = rd16(e + 2, little);
+            if (type == 3) return rd16(e + 8, little);
+            if (type == 4) return (int)rd32(e + 8, little);
+            return 1;
+        }
+    }
+    return 1;
+}
+
 /* ---------- internal implementations ---------- */
 
-/* result: [width, height, iMCU width px, iMCU height px, progressive(0/1)] */
-static int do_read_info(const char *path, int result[5]) {
+/* result: [width, height, iMCU width px, iMCU height px, progressive(0/1), orientation(1..8)] */
+static int do_read_info(const char *path, int result[6]) {
     struct jpeg_decompress_struct cinfo;
     snip_error_mgr jerr;
     FILE *fp = NULL;
@@ -172,6 +216,15 @@ static int do_read_info(const char *path, int result[5]) {
     result[2] = hs * DCTSIZE; /* iMCU width in samples */
     result[3] = vs * DCTSIZE; /* iMCU height in samples */
     result[4] = cinfo.progressive_mode ? 1 : 0;
+    {
+        snip_meta meta;
+        if (snip_meta_walk(path, &meta) == 0) {
+            result[5] = parse_orientation(meta.exif, meta.exif_len);
+            snip_meta_free(&meta);
+        } else {
+            result[5] = 1;
+        }
+    }
     rc = 0;
 
 cleanup:
@@ -268,13 +321,13 @@ Java_com_amesingularity_snipjpeg_jni_NativeBridge_readInfo(JNIEnv *env, jclass c
     (void)clazz;
     const char *p = (*env)->GetStringUTFChars(env, path, NULL);
     if (p == NULL) return NULL;
-    int result[5];
+    int result[6];
     int rc = do_read_info(p, result);
     (*env)->ReleaseStringUTFChars(env, path, p);
     if (rc != 0) return NULL;
-    jintArray arr = (*env)->NewIntArray(env, 5);
+    jintArray arr = (*env)->NewIntArray(env, 6);
     if (arr == NULL) return NULL;
-    (*env)->SetIntArrayRegion(env, arr, 0, 5, result);
+    (*env)->SetIntArrayRegion(env, arr, 0, 6, result);
     return arr;
 }
 

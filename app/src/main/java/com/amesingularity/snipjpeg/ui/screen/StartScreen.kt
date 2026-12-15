@@ -21,39 +21,43 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
-import coil3.request.ImageRequest
 import com.amesingularity.snipjpeg.R
 import com.amesingularity.snipjpeg.ui.shape.SquircleShape
 
 /**
- * 起動画面：見出し＋選択カード＋下部ボタン。
- * 画像未選択時は squircle 容器とハサミアイコン、選択後はプレビューを表示する。
+ * 起動画面：見出し＋選択カード＋下部ボタン。選択するとエディタへ移行する。
  */
 @Composable
-fun StartScreen() {
-    // NOTE: ステップ3で ViewModel / SavedStateHandle へ移管予定
-    var selectedUri by remember { mutableStateOf<Uri?>(null) }
+fun StartScreen(
+    onPickImage: (Uri) -> Unit,
+    errorMessage: String?,
+    onErrorShown: () -> Unit,
+) {
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(errorMessage) {
+        if (errorMessage != null) {
+            snackbarHostState.showSnackbar(errorMessage)
+            onErrorShown()
+        }
+    }
 
     val pickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
-        if (uri != null) selectedUri = uri
+        if (uri != null) onPickImage(uri)
     }
     val openPicker = {
         pickerLauncher.launch(
@@ -61,14 +65,19 @@ fun StartScreen() {
         )
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 24.dp),
-    ) {
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        containerColor = MaterialTheme.colorScheme.background,
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .background(MaterialTheme.colorScheme.background)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp),
+        ) {
         Text(
             text = stringResource(R.string.title_crop),
             style = MaterialTheme.typography.headlineMedium,
@@ -82,7 +91,7 @@ fun StartScreen() {
                 .fillMaxWidth(),
             contentAlignment = Alignment.Center,
         ) {
-            SelectionCard(uri = selectedUri, onClick = openPicker)
+            SelectionCard(onClick = openPicker)
         }
 
         FilledTonalButton(
@@ -99,15 +108,13 @@ fun StartScreen() {
             )
             Spacer(Modifier.width(8.dp))
             Text(text = stringResource(R.string.select_image))
+            }
         }
     }
 }
 
 @Composable
-private fun SelectionCard(
-    uri: Uri?,
-    onClick: () -> Unit,
-) {
+private fun SelectionCard(onClick: () -> Unit) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
@@ -116,44 +123,27 @@ private fun SelectionCard(
             .clickable(onClick = onClick)
             .padding(24.dp),
     ) {
-        if (uri == null) {
-            // 空状態：squircle 容器＋ハサミアイコン＋ヒント
-            Box(
-                modifier = Modifier
-                    .size(112.dp)
-                    .background(
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        shape = SquircleShape(),
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_scissors),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(48.dp),
-                )
-            }
-            Spacer(Modifier.height(16.dp))
-            Text(
-                text = stringResource(R.string.select_image_to_start),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else {
-            // 選択済み：プレビュー（Coil がダウンサンプルと EXIF 回転を処理）
-            val previewPx = with(LocalDensity.current) { 220.dp.toPx().toInt() }
-            AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current)
-                    .data(uri)
-                    .size(previewPx)
-                    .build(),
+        Box(
+            modifier = Modifier
+                .size(112.dp)
+                .background(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = SquircleShape(),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_scissors),
                 contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .size(220.dp)
-                    .clip(RoundedCornerShape(16.dp)),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(48.dp),
             )
         }
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = stringResource(R.string.select_image_to_start),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

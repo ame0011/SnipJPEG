@@ -4,4 +4,10 @@
     <string name="title_crop">切り抜き</string>
     <string name="select_image_to_start">画像を選択して開始</string>
     <string name="select_image">画像を選択</string>
+    <string name="reset">リセット</string>
+    <string name="apply_crop">切り抜き（ロスレス）</string>
+    <string name="saved_to_gallery">保存しました</string>
+    <string name="crop_failed">切り抜きに失敗しました</string>
+    <string name="error_open">画像を開けませんでした</string>
+    <string name="error_not_jpeg">JPEG 以外の画像には対応していません</string>
 </resources>
