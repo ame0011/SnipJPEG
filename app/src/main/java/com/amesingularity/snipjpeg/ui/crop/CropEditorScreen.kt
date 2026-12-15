@@ -3,8 +3,9 @@ package com.amesingularity.snipjpeg.ui.crop
 import android.content.Intent
 import android.graphics.Rect
 import android.os.Build
-import androidx.activity.compose.BackHandler
+import android.widget.Toast
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -30,17 +32,18 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -52,6 +55,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import com.amesingularity.snipjpeg.R
 import kotlinx.coroutines.launch
@@ -61,22 +66,104 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * クロップエディタ：画像表示＋MCUスナップする切り抜き枠（移動＋4隅リサイズ）＋適用。
+ * ルートラッパー：VM 読み込み・crop 矩形の所有（rememberSaveable）・保存／共有フロー。
+ *
+ * crop 矩形はここと [CropEditorScreen] 側が所有する。Rect は Parcelable のため
+ * rememberSaveable でプロセス死・画面回転またぎに復元できる（VM は再起動されるが
+ * ソースパスはナビゲーション引数として復元され、readInfo で再構築される）。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CropEditorScreen(vm: CropViewModel, state: CropViewModel.UiState.Editor) {
-    val source = state.source
-    val crop = state.crop
+fun CropEditorRoute(sourcePath: String, onBack: () -> Unit) {
+    val vm: CropEditorViewModel = viewModel()
     val context = LocalContext.current
-    val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var applying by remember { mutableStateOf(false) }
 
-    // システム戻る（ジェスチャー／ハードウェア）もトップバーの戻るボタンと同じく開始画面へ。
-    // この画面は Editor 状態のときだけコンポーズされるため有効条件は不要。
-    BackHandler { vm.backToStart() }
+    LaunchedEffect(sourcePath) { vm.load(sourcePath) }
+
+    val state by vm.uiState.collectAsStateWithLifecycle()
+    val source = (state as? CropEditorViewModel.UiState.Ready)?.source
+
+    var crop by rememberSaveable { mutableStateOf<Rect?>(null) }
+    LaunchedEffect(source) {
+        val s = source ?: return@LaunchedEffect
+        if (crop == null) crop = Rect(0, 0, s.width, s.height)
+    }
+
+    // 読み込み失敗（キャッシュファイル消滅など）：通知して開始画面へ戻る。
+    LaunchedEffect(state) {
+        val err = (state as? CropEditorViewModel.UiState.Error)?.message ?: return@LaunchedEffect
+        Toast.makeText(context, err, Toast.LENGTH_LONG).show()
+        onBack()
+    }
+
+    val s = source
+    val c = crop
+    if (s != null && c != null) {
+        CropEditorScreen(
+            source = s,
+            crop = c,
+            onCropChanged = { crop = snapAndClamp(s, it) },
+            onReset = { crop = Rect(0, 0, s.width, s.height) },
+            onBack = onBack,
+            applying = applying,
+            onApply = {
+                if (!applying) {
+                    applying = true
+                    scope.launch {
+                        val uri = vm.applyCrop(s, c)
+                        applying = false
+                        if (uri != null) {
+                            val share = Intent(Intent.ACTION_SEND).apply {
+                                type = "image/jpeg"
+                                putExtra(Intent.EXTRA_STREAM, uri)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(Intent.createChooser(share, null))
+                            snackbarHostState.showSnackbar(
+                                context.getString(R.string.saved_to_gallery),
+                            )
+                        } else {
+                            snackbarHostState.showSnackbar(
+                                context.getString(R.string.crop_failed),
+                            )
+                        }
+                    }
+                }
+            },
+            snackbarHostState = snackbarHostState,
+        )
+    } else {
+        // 読み込み中：背景色のプレースホルダ
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background),
+            contentAlignment = Alignment.Center,
+        ) {
+            CircularProgressIndicator()
+        }
+    }
+}
+
+/**
+ * クロップエディタ：画像表示＋MCUスナップする切り抜き枠（移動＋4隅リサイズ）＋適用。
+ * crop 矩形の所有は呼び出し側（[CropEditorRoute]）が担う。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CropEditorScreen(
+    source: SourceImage,
+    crop: Rect,
+    onCropChanged: (Rect) -> Unit,
+    onReset: () -> Unit,
+    onBack: () -> Unit,
+    applying: Boolean,
+    onApply: () -> Unit,
+    snackbarHostState: SnackbarHostState,
+) {
+    val density = LocalDensity.current
 
     val (dispW, dispH) =
         OrientationMapper.displaySize(source.width, source.height, source.orientation)
@@ -118,7 +205,7 @@ fun CropEditorScreen(vm: CropViewModel, state: CropViewModel.UiState.Editor) {
             TopAppBar(
                 title = { Text(text = stringResource(R.string.title_crop)) },
                 navigationIcon = {
-                    IconButton(onClick = { vm.backToStart() }) {
+                    IconButton(onClick = onBack) {
                         Icon(
                             painter = painterResource(R.drawable.ic_arrow_back),
                             contentDescription = stringResource(R.string.back),
@@ -214,7 +301,7 @@ fun CropEditorScreen(vm: CropViewModel, state: CropViewModel.UiState.Editor) {
                         scale = scale,
                         source = source,
                         currentCrop = crop,
-                        onCropChanged = { vm.setCrop(it) },
+                        onCropChanged = onCropChanged,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -232,35 +319,12 @@ fun CropEditorScreen(vm: CropViewModel, state: CropViewModel.UiState.Editor) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = { vm.resetCrop() }) {
+                TextButton(onClick = onReset) {
                     Text(stringResource(R.string.reset))
                 }
                 Spacer(Modifier.width(8.dp))
                 FilledTonalButton(
-                    onClick = {
-                        if (!applying) {
-                            applying = true
-                            scope.launch {
-                                val uri = vm.applyCrop()
-                                applying = false
-                                if (uri != null) {
-                                    val share = Intent(Intent.ACTION_SEND).apply {
-                                        type = "image/jpeg"
-                                        putExtra(Intent.EXTRA_STREAM, uri)
-                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                    }
-                                    context.startActivity(Intent.createChooser(share, null))
-                                    snackbarHostState.showSnackbar(
-                                        context.getString(R.string.saved_to_gallery),
-                                    )
-                                } else {
-                                    snackbarHostState.showSnackbar(
-                                        context.getString(R.string.crop_failed),
-                                    )
-                                }
-                            }
-                        }
-                    },
+                    onClick = onApply,
                     enabled = !applying,
                 ) {
                     Text(stringResource(R.string.apply_crop))
@@ -270,12 +334,12 @@ fun CropEditorScreen(vm: CropViewModel, state: CropViewModel.UiState.Editor) {
     }
 }
 
-/** 本体ドラッグ（移動）＋4隅ハンドル（リサイズ）。source 空間で MCU スナップは VM 側で行う。 */
+/** 本体ドラッグ（移動）＋4隅ハンドル（リサイズ）。source 空間で MCU スナップは呼び出し側で行う。 */
 @Composable
 private fun CropGestureLayer(
     dispCrop: Rect,
     scale: Float,
-    source: CropViewModel.SourceImage,
+    source: SourceImage,
     currentCrop: Rect,
     onCropChanged: (Rect) -> Unit,
     modifier: Modifier = Modifier,

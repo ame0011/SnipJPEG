@@ -27,6 +27,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,8 +35,28 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.amesingularity.snipjpeg.R
 import com.amesingularity.snipjpeg.ui.shape.SquircleShape
+
+/**
+ * ルートラッパー：StartViewModel とナビゲーションイベントを接続する。
+ * 画像の読み込みが成功すると StartRoute を離れ、エディタへ遷移する。
+ */
+@Composable
+fun StartRoute(onImageReady: (String) -> Unit) {
+    val vm: StartViewModel = viewModel()
+    val errorMessage by vm.errorMessage.collectAsStateWithLifecycle()
+    LaunchedEffect(vm) {
+        vm.imageReady.collect(onImageReady)
+    }
+    StartScreen(
+        onPickImage = vm::onImagePicked,
+        errorMessage = errorMessage,
+        onErrorShown = vm::consumeError,
+    )
+}
 
 /**
  * 起動画面：見出し＋選択カード＋下部ボタン。選択するとエディタへ移行する。

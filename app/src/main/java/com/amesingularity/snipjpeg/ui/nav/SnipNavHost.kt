@@ -1,0 +1,39 @@
+package com.amesingularity.snipjpeg.ui.nav
+
+import android.net.Uri
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import com.amesingularity.snipjpeg.ui.crop.CropEditorRoute
+import com.amesingularity.snipjpeg.ui.screen.StartRoute
+
+/** ナビゲーションルートの定義。3画面目（About 等）は composable を1つ追加するだけで拡張できる。 */
+object Routes {
+    const val START = "start"
+    const val CROP = "crop/{sourcePath}"
+
+    /** キャッシュパスは "/" を含むため、ルート埋め込み前に URL エンコードする。 */
+    fun crop(sourcePath: String) = "crop/${Uri.encode(sourcePath)}"
+}
+
+@Composable
+fun SnipNavHost(navController: NavHostController = rememberNavController()) {
+    NavHost(navController = navController, startDestination = Routes.START) {
+        composable(Routes.START) {
+            StartRoute(
+                onImageReady = { path -> navController.navigate(Routes.crop(path)) },
+            )
+        }
+        composable(Routes.CROP) { entry ->
+            // ナビゲーションライブラリが既にデコード済みの場合でも、明示デコードは冪等
+            // （1 回デコード後は % が残らないため二重デコードしても無害）。
+            val sourcePath = remember(entry) {
+                Uri.decode(entry.arguments?.getString("sourcePath").orEmpty())
+            }
+            CropEditorRoute(sourcePath = sourcePath, onBack = { navController.popBackStack() })
+        }
+    }
+}
