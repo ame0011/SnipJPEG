@@ -20,5 +20,5 @@
     <string name="dialog_large_title">大きな画像です</string>
     <string name="dialog_large_message">この画像は大きいです（%1$d×%2$d ピクセル）。\n切り抜き時に画像全体をメモリへ展開します（約 %3$d MB）。\nメモリ不足の端末ではアプリが強制終了する可能性があります。</string>
     <string name="dialog_load_anyway">それでも読み込む</string>
-    <string name="dialog_cancel">中止</string>
+    <string name="dialog_cancel">やめておく</string>
 </resources>
