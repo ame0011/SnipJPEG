@@ -22,6 +22,7 @@
 
 #include "jpeglib.h"
 #include "transupp.h"
+#include "jpegint.h" /* master->lossless（ロスレス JPEG 判定）のため */
 
 #define NLOG_TAG "SnipJPEG-NATIVE"
 
@@ -183,7 +184,8 @@ static int parse_orientation(const unsigned char *exif, size_t len) {
 
 /* ---------- internal implementations ---------- */
 
-/* result: [width, height, iMCU width px, iMCU height px, progressive(0/1), orientation(1..8)] */
+/* result: [width, height, iMCU width px, iMCU height px, progressive(0/1),
+ *          orientation(1..8), lossless(0/1)] */
 static int do_read_info(const char *path, int result[6]) {
     struct jpeg_decompress_struct cinfo;
     snip_error_mgr jerr;
@@ -218,6 +220,8 @@ static int do_read_info(const char *path, int result[6]) {
     result[2] = hs * DCTSIZE; /* iMCU width in samples */
     result[3] = vs * DCTSIZE; /* iMCU height in samples */
     result[4] = cinfo.progressive_mode ? 1 : 0;
+    /* ロスレス JPEG（SOF3 等）は係数コピー不可：UI 入力で拒否するためフラグとして返す */
+    result[6] = cinfo.master->lossless ? 1 : 0;
     {
         snip_meta meta;
         if (snip_meta_walk(path, &meta) == 0) {

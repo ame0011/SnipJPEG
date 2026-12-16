@@ -15,4 +15,5 @@
     <string name="crop_failed">切り抜きに失敗しました</string>
     <string name="error_open">画像を開けませんでした</string>
     <string name="error_not_jpeg">JPEG 以外の画像には対応していません</string>
+    <string name="error_lossless">ロスレス JPEG には対応していません</string>
 </resources>

@@ -48,6 +48,12 @@ class StartViewModel(app: Application) : AndroidViewModel(app) {
                 _errorMessage.value = appString(com.amesingularity.snipjpeg.R.string.error_not_jpeg)
                 return@launch
             }
+            // ロスレス JPEG（SOF3 等）は DCT 係数コピーによるロスレス切り抜き不可のため入力時点ではじく
+            if (info[6] == 1) {
+                Log.w(TAG, "lossless JPEG rejected: $copied")
+                _errorMessage.value = appString(com.amesingularity.snipjpeg.R.string.error_lossless)
+                return@launch
+            }
             Log.i(TAG, "source ready: $copied info=${info.joinToString()}")
             _imageReady.trySend(copied)
         }
