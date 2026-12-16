@@ -6,6 +6,7 @@ import android.graphics.Rect
 import android.net.Uri
 import android.provider.MediaStore
 import android.util.Log
+import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.amesingularity.snipjpeg.jni.NativeBridge
@@ -31,7 +32,7 @@ data class SourceImage(
 )
 
 /**
- * クロップエディタの VM：ソース読み込みとロスレス切り抜き保存。
+ * クロップエディタの VM：ソース読み込みとロスレス切り抜きの保存／共有。
  * crop 矩形は UI 側（rememberSaveable）が保持し、プロセス死後も復元する。
  */
 class CropEditorViewModel(app: Application) : AndroidViewModel(app) {
@@ -75,20 +76,35 @@ class CropEditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** ロスレス切り抜きを実行し、ギャラリーへ保存して content URI を返す。失敗時 null。 */
-    suspend fun applyCrop(source: SourceImage, crop: Rect): Uri? = withContext(Dispatchers.IO) {
-        val out = File(getApplication<Application>().cacheDir, "crop_${System.currentTimeMillis()}.jpg")
-        val rc = NativeBridge.crop(
-            source.path,
-            out.path,
-            crop.left,
-            crop.top,
-            crop.width(),
-            crop.height(),
-        )
-        if (rc != 0) return@withContext null
-        insertToGallery(out)
+    /** ロスレス切り抜きをギャラリーへ保存し content URI を返す。失敗時 null。 */
+    suspend fun saveCrop(source: SourceImage, crop: Rect): Uri? {
+        val file = cropToCache(source, crop) ?: return null
+        return withContext(Dispatchers.IO) { insertToGallery(file) }
     }
+
+    /** ロスレス切り抜きを共有用 content URI 化する（ギャラリー保存はしない）。失敗時 null。 */
+    suspend fun cropForShare(source: SourceImage, crop: Rect): Uri? {
+        val file = cropToCache(source, crop) ?: return null
+        val app = getApplication<Application>()
+        return runCatching {
+            FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", file)
+        }.getOrNull()
+    }
+
+    /** ロスレス切り抜きをキャッシュ内の固定名へ書き出す（毎回上書き）。成功時ファイル、失敗時 null。 */
+    private suspend fun cropToCache(source: SourceImage, crop: Rect): File? =
+        withContext(Dispatchers.IO) {
+            val out = File(getApplication<Application>().cacheDir, CROP_FILE_NAME)
+            val rc = NativeBridge.crop(
+                source.path,
+                out.path,
+                crop.left,
+                crop.top,
+                crop.width(),
+                crop.height(),
+            )
+            if (rc != 0) null else out
+        }
 
     private fun insertToGallery(file: File): Uri? = runCatching {
         val cr = getApplication<Application>().contentResolver
@@ -108,6 +124,9 @@ class CropEditorViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         private const val TAG = "SnipJPEG-EditorVM"
+
+        /** ロスレス切り抜き出力の固定名（キャッシュ蓄積を防ぐため毎回上書き）。 */
+        private const val CROP_FILE_NAME = "crop_output.jpg"
     }
 }
 

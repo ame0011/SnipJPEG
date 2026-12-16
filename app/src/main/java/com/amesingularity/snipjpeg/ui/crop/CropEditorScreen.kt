@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Crop
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -123,11 +124,25 @@ fun CropEditorRoute(sourcePath: String, onBack: () -> Unit) {
             onBack = onBack,
             applying = applying,
             onApplyCrop = { applied = true },
-            onShareSave = {
+            onSave = {
                 if (!applying) {
                     applying = true
                     scope.launch {
-                        val uri = vm.applyCrop(s, c)
+                        val uri = vm.saveCrop(s, c)
+                        applying = false
+                        snackbarHostState.showSnackbar(
+                            context.getString(
+                                if (uri != null) R.string.saved_to_gallery else R.string.crop_failed,
+                            ),
+                        )
+                    }
+                }
+            },
+            onShare = {
+                if (!applying) {
+                    applying = true
+                    scope.launch {
+                        val uri = vm.cropForShare(s, c)
                         applying = false
                         if (uri != null) {
                             val share = Intent(Intent.ACTION_SEND).apply {
@@ -136,9 +151,6 @@ fun CropEditorRoute(sourcePath: String, onBack: () -> Unit) {
                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             }
                             context.startActivity(Intent.createChooser(share, null))
-                            snackbarHostState.showSnackbar(
-                                context.getString(R.string.saved_to_gallery),
-                            )
                         } else {
                             snackbarHostState.showSnackbar(
                                 context.getString(R.string.crop_failed),
@@ -179,7 +191,8 @@ fun CropEditorScreen(
     onBack: () -> Unit,
     applying: Boolean,
     onApplyCrop: () -> Unit,
-    onShareSave: () -> Unit,
+    onSave: () -> Unit,
+    onShare: () -> Unit,
     snackbarHostState: SnackbarHostState,
 ) {
     val density = LocalDensity.current
@@ -396,13 +409,24 @@ fun CropEditorScreen(
                 }
                 Spacer(Modifier.width(8.dp))
                 FilledTonalButton(
-                    onClick = onShareSave,
+                    onClick = onSave,
+                    enabled = !applying,
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Save,
+                        contentDescription = stringResource(R.string.save),
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                FilledTonalButton(
+                    onClick = onShare,
                     enabled = !applying,
                     shape = RoundedCornerShape(12.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Share,
-                        contentDescription = stringResource(R.string.share_save),
+                        contentDescription = stringResource(R.string.share),
                     )
                 }
             }
