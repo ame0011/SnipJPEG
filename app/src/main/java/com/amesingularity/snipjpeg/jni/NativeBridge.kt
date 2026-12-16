@@ -13,7 +13,7 @@ object NativeBridge {
     /**
      * JPEG ヘッダ情報を読む。
      *
-     * @return `[width, height, iMCU幅px, iMCU高さpx, progressive(0/1), orientation(1..8), lossless(0/1)]`。
+     * @return `[width, height, iMCU幅px, iMCU高さpx, progressive(0/1), orientation(1..8), lossless(0/1), 係数メモリ推定MB]`。
      *         読み出し失敗時（JPEGでない・ファイル読み込み不可など）は null。
      */
     external fun readInfo(path: String): IntArray?

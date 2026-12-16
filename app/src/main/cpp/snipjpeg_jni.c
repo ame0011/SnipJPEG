@@ -244,8 +244,8 @@ static int parse_orientation(const unsigned char *exif, size_t len) {
 /* ---------- internal implementations ---------- */
 
 /* result: [width, height, iMCU width px, iMCU height px, progressive(0/1),
- *          orientation(1..8), lossless(0/1)] */
-static int do_read_info(const char *path, int result[7]) {
+ *          orientation(1..8), lossless(0/1), coefficient memory estimate MB] */
+static int do_read_info(const char *path, int result[8]) {
     struct jpeg_decompress_struct cinfo;
     snip_error_mgr jerr;
     FILE *fp = NULL;
@@ -281,6 +281,23 @@ static int do_read_info(const char *path, int result[7]) {
     result[4] = cinfo.progressive_mode ? 1 : 0;
     /* ロスレス JPEG（SOF3 等）は係数コピー不可：UI 入力で拒否するためフラグとして返す */
     result[6] = cinfo.master->lossless ? 1 : 0;
+    /* 係数展開メモリ推定（MB）：ロスレス切り抜きはソース全体を DCT 係数として読み込む。
+     * 総サンプル数 = MCU 列数 × MCU 行数 × MCU あたりサンプル数、1 サンプルは sizeof(JCOEF)。
+     * Kotlin 側で端末メモリ予算との比較に使う（正確な値ではないが支配項を覆える）。
+     * 32bit ABI では long が 32bit のため int64_t を使う（巨大画像でのオーバーフロー防止）。 */
+    {
+        int64_t mcuW = (int64_t)cinfo.max_h_samp_factor * DCTSIZE;
+        int64_t mcuH = (int64_t)cinfo.max_v_samp_factor * DCTSIZE;
+        int64_t mcuCols = ((int64_t)cinfo.image_width + mcuW - 1) / mcuW;
+        int64_t mcuRows = ((int64_t)cinfo.image_height + mcuH - 1) / mcuH;
+        int64_t samplesPerMcu = 0;
+        for (int i = 0; i < cinfo.num_components; i++) {
+            samplesPerMcu += (int64_t)cinfo.comp_info[i].h_samp_factor
+                            * cinfo.comp_info[i].v_samp_factor * DCTSIZE;
+        }
+        int64_t estBytes = mcuCols * mcuRows * samplesPerMcu * (int64_t)sizeof(JCOEF);
+        result[7] = (int)(estBytes >> 20);
+    }
     {
         snip_meta meta;
         if (snip_meta_walk(path, &meta) == 0) {
@@ -388,13 +405,13 @@ Java_com_amesingularity_snipjpeg_jni_NativeBridge_readInfo(JNIEnv *env, jclass c
     (void)clazz;
     const char *p = (*env)->GetStringUTFChars(env, path, NULL);
     if (p == NULL) return NULL;
-    int result[7];
+    int result[8];
     int rc = do_read_info(p, result);
     (*env)->ReleaseStringUTFChars(env, path, p);
     if (rc != 0) return NULL;
-    jintArray arr = (*env)->NewIntArray(env, 7);
+    jintArray arr = (*env)->NewIntArray(env, 8);
     if (arr == NULL) return NULL;
-    (*env)->SetIntArrayRegion(env, arr, 0, 7, result);
+    (*env)->SetIntArrayRegion(env, arr, 0, 8, result);
     return arr;
 }
 
