@@ -1,6 +1,8 @@
 package com.amesingularity.snipjpeg.ui.screen
 
+import android.app.ActivityManager
 import android.app.Application
+import android.content.Context
 import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
@@ -17,12 +19,27 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
+ * 切り抜き必要メモリが端末予算を超過した時の確認状態。
+ * 非 null の間 StartScreen がダイアログを表示し、エディタへの遷移を保留する。
+ */
+data class LargeImageWarning(
+    val path: String,      // 保留中のキャッシュパス（確認時にエディタへ送る）
+    val width: Int,
+    val height: Int,
+    val estimatedMB: Int,  // ネイティブ側の係数メモリ推定値（MB）
+)
+
+/**
  * 起動画面の VM：画像選択 → キャッシュコピー → ヘッダ読み込み → エディタへのナビゲーション。
  */
 class StartViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
+
+    /** 切り抜き必要メモリが端末予算を超過した時の確認状態（null = 確認不要）。 */
+    private val _confirmLoad = MutableStateFlow<LargeImageWarning?>(null)
+    val confirmLoad: StateFlow<LargeImageWarning?> = _confirmLoad.asStateFlow()
 
     fun consumeError() {
         _errorMessage.value = null
@@ -61,8 +78,32 @@ class StartViewModel(app: Application) : AndroidViewModel(app) {
                 _errorMessage.value = appString(com.amesingularity.snipjpeg.R.string.error_too_small)
                 return@launch
             }
+            // 巨大画像：切り抜き必要メモリの推定値が端末予算を超える場合、
+            // 遷移を保留して確認ダイアログを出し、続行か中止かをユーザーに選ばせる
+            val budgetMB = withContext(Dispatchers.IO) { memoryBudgetMB() }
+            if (info[7].toLong() > budgetMB) {
+                Log.w(TAG, "large image needs confirmation: $copied ${info[0]}x${info[1]} ~${info[7]}MB")
+                _confirmLoad.value = LargeImageWarning(copied, info[0], info[1], info[7])
+                return@launch
+            }
             Log.i(TAG, "source ready: $copied info=${info.joinToString()}")
             _imageReady.trySend(copied)
+        }
+    }
+
+    /** ダイアログ確認時：保留中のソースをエディタへ送る（予算超過でも強引に読み込む）。 */
+    fun confirmLargeLoad() {
+        val warning = _confirmLoad.value ?: return
+        _confirmLoad.value = null
+        _imageReady.trySend(warning.path)
+    }
+
+    /** ダイアログ中止時：保留中のソースとキャッシュコピーを破棄する。 */
+    fun cancelLargeLoad() {
+        val warning = _confirmLoad.value ?: return
+        _confirmLoad.value = null
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { File(warning.path).delete() }
         }
     }
 
@@ -94,10 +135,26 @@ class StartViewModel(app: Application) : AndroidViewModel(app) {
     private fun appString(@androidx.annotation.StringRes id: Int): String =
         getApplication<Application>().getString(id)
 
+    /** 切り抜きメモリ予算（MB）：端末総 RAM の固定割合（totalMem / MEMORY_BUDGET_DIVISOR）。 */
+    private fun memoryBudgetMB(): Long {
+        val am = getApplication<Application>()
+            .getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val mi = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(mi)
+        val totalBytes = if (mi.totalMem > 0L) mi.totalMem else FALLBACK_TOTAL_MEM_BYTES
+        return totalBytes / MEMORY_BUDGET_DIVISOR / (1024L * 1024L)
+    }
+
     companion object {
         private const val TAG = "SnipJPEG-StartVM"
 
         /** ソースキャッシュファイルの接頭辞（purgeOldSources が古いコピーの削除に使う）。 */
         private const val SOURCE_PREFIX = "src_"
+
+        /** 切り抜きメモリ予算 = 端末総 RAM ÷ この値。 */
+        private const val MEMORY_BUDGET_DIVISOR = 4
+
+        /** totalMem が取得できない場合のフォールバック総 RAM（512MB、保守的）。 */
+        private const val FALLBACK_TOTAL_MEM_BYTES = 512L * 1024L * 1024L
     }
 }

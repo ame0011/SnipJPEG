@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -29,6 +30,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,6 +45,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.amesingularity.snipjpeg.R
 import com.amesingularity.snipjpeg.ui.shape.SquircleShape
+import com.amesingularity.snipjpeg.ui.theme.WarningAmber
 
 /**
  * ルートラッパー：StartViewModel とナビゲーションイベントを接続する。
@@ -52,6 +55,7 @@ import com.amesingularity.snipjpeg.ui.shape.SquircleShape
 fun StartRoute(onImageReady: (String) -> Unit, onAbout: () -> Unit) {
     val vm: StartViewModel = viewModel()
     val errorMessage by vm.errorMessage.collectAsStateWithLifecycle()
+    val largeImageWarning by vm.confirmLoad.collectAsStateWithLifecycle()
     LaunchedEffect(vm) {
         vm.imageReady.collect(onImageReady)
     }
@@ -59,18 +63,25 @@ fun StartRoute(onImageReady: (String) -> Unit, onAbout: () -> Unit) {
         onPickImage = vm::onImagePicked,
         errorMessage = errorMessage,
         onErrorShown = vm::consumeError,
+        largeImageWarning = largeImageWarning,
+        onConfirmLargeLoad = vm::confirmLargeLoad,
+        onCancelLargeLoad = vm::cancelLargeLoad,
         onAbout = onAbout,
     )
 }
 
 /**
  * 起動画面：見出し＋選択カード＋下部ボタン。選択するとエディタへ移行する。
+ * 巨大画像（必要メモリが端末予算超過）は確認ダイアログを挟む。
  */
 @Composable
 fun StartScreen(
     onPickImage: (Uri) -> Unit,
     errorMessage: String?,
     onErrorShown: () -> Unit,
+    largeImageWarning: LargeImageWarning?,
+    onConfirmLargeLoad: () -> Unit,
+    onCancelLargeLoad: () -> Unit,
     onAbout: () -> Unit,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
@@ -151,6 +162,34 @@ fun StartScreen(
                 Text(text = stringResource(R.string.select_image))
             }
         }
+    }
+
+    // 巨大画像：必要メモリ推定が端末予算超過時の確認ダイアログ（中止か強引に読み込むか）
+    if (largeImageWarning != null) {
+        AlertDialog(
+            onDismissRequest = onCancelLargeLoad,
+            title = { Text(stringResource(R.string.dialog_large_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.dialog_large_message,
+                        largeImageWarning.width,
+                        largeImageWarning.height,
+                        largeImageWarning.estimatedMB,
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = onConfirmLargeLoad) {
+                    Text(stringResource(R.string.dialog_load_anyway), color = WarningAmber)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onCancelLargeLoad) {
+                    Text(stringResource(R.string.dialog_cancel))
+                }
+            },
+        )
     }
 }
 
