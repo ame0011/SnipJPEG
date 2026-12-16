@@ -293,7 +293,7 @@ static int do_read_info(const char *path, int result[8]) {
         int64_t samplesPerMcu = 0;
         for (int i = 0; i < cinfo.num_components; i++) {
             samplesPerMcu += (int64_t)cinfo.comp_info[i].h_samp_factor
-                            * cinfo.comp_info[i].v_samp_factor * DCTSIZE;
+                            * cinfo.comp_info[i].v_samp_factor * DCTSIZE2;
         }
         int64_t estBytes = mcuCols * mcuRows * samplesPerMcu * (int64_t)sizeof(JCOEF);
         result[7] = (int)(estBytes >> 20);
