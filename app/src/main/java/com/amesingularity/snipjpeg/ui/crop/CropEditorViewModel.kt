@@ -115,8 +115,15 @@ class CropEditorViewModel(app: Application) : AndroidViewModel(app) {
         }
         val uri = cr.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
             ?: return@runCatching null
-        cr.openOutputStream(uri)?.use { os -> file.inputStream().use { it.copyTo(os) } }
-        uri
+        try {
+            // 出力ストリームへ書き込む。失敗・null ストリーム時は中途エントリを削除して null 扱いにする
+            cr.openOutputStream(uri)?.use { os -> file.inputStream().use { it.copyTo(os) } }
+                ?: error("openOutputStream returned null")
+            uri
+        } catch (t: Throwable) {
+            cr.delete(uri, null, null)
+            throw t
+        }
     }.getOrNull()
 
     private fun appString(@androidx.annotation.StringRes id: Int): String =
