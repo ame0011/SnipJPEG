@@ -186,7 +186,7 @@ static int parse_orientation(const unsigned char *exif, size_t len) {
 
 /* result: [width, height, iMCU width px, iMCU height px, progressive(0/1),
  *          orientation(1..8), lossless(0/1)] */
-static int do_read_info(const char *path, int result[6]) {
+static int do_read_info(const char *path, int result[7]) {
     struct jpeg_decompress_struct cinfo;
     snip_error_mgr jerr;
     FILE *fp = NULL;
@@ -329,13 +329,13 @@ Java_com_amesingularity_snipjpeg_jni_NativeBridge_readInfo(JNIEnv *env, jclass c
     (void)clazz;
     const char *p = (*env)->GetStringUTFChars(env, path, NULL);
     if (p == NULL) return NULL;
-    int result[6];
+    int result[7];
     int rc = do_read_info(p, result);
     (*env)->ReleaseStringUTFChars(env, path, p);
     if (rc != 0) return NULL;
-    jintArray arr = (*env)->NewIntArray(env, 6);
+    jintArray arr = (*env)->NewIntArray(env, 7);
     if (arr == NULL) return NULL;
-    (*env)->SetIntArrayRegion(env, arr, 0, 6, result);
+    (*env)->SetIntArrayRegion(env, arr, 0, 7, result);
     return arr;
 }
 
