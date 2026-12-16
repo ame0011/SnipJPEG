@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
-    <!-- ロスレス切り抜き出力ファイル（FileProvider 経由で共有）。 -->
-    <cache-path name="crop_cache" path="crop_output.jpg" />
+    <!-- ロスレス切り抜き出力のサブディレクトリ（FileProvider 経由で共有。
+         root はファイル自身ではなく親ディレクトリでなければならない点に注意）。 -->
+    <cache-path name="crop_cache" path="crop/" />
 </paths>

@@ -91,10 +91,14 @@ class CropEditorViewModel(app: Application) : AndroidViewModel(app) {
         }.getOrNull()
     }
 
-    /** ロスレス切り抜きをキャッシュ内の固定名へ書き出す（毎回上書き）。成功時ファイル、失敗時 null。 */
+    /** ロスレス切り抜きをキャッシュ内へ書き出す（毎回上書き）。成功時ファイル、失敗時 null。 */
     private suspend fun cropToCache(source: SourceImage, crop: Rect): File? =
         withContext(Dispatchers.IO) {
-            val out = File(getApplication<Application>().cacheDir, CROP_FILE_NAME)
+            val app = getApplication<Application>()
+            // FileProvider の root は「ファイルの親ディレクトリ」でなければならないため専用サブディレクトリを使う
+            val dir = File(app.cacheDir, CROP_DIR_NAME)
+            dir.mkdirs()
+            val out = File(dir, CROP_FILE_NAME)
             val rc = NativeBridge.crop(
                 source.path,
                 out.path,
@@ -131,6 +135,9 @@ class CropEditorViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         private const val TAG = "SnipJPEG-EditorVM"
+
+        /** ロスレス切り抜き出力のサブディレクトリ名（FileProvider はこのディレクトリのみ公開）。 */
+        private const val CROP_DIR_NAME = "crop"
 
         /** ロスレス切り抜き出力の固定名（キャッシュ蓄積を防ぐため毎回上書き）。 */
         private const val CROP_FILE_NAME = "crop_output.jpg"
