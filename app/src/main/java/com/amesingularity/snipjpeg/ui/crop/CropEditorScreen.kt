@@ -10,10 +10,12 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -376,58 +378,69 @@ fun CropEditorScreen(
                 }
             }
 
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = "${crop.width()} × ${crop.height()}",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                 )
-                Spacer(Modifier.weight(1f))
-                TextButton(
-                    onClick = onReset,
-                    // クロップ範囲が全範囲のままの時（読み込み直後・リセット済み）はボタンを押せなくする。
-                    // ただしプレビューモードでは調整画面へ戻れるよう有効にしておく。
-                    enabled = applied || crop != Rect(0, 0, source.width, source.height),
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(stringResource(R.string.reset))
-                }
-                Spacer(Modifier.width(8.dp))
-                FilledTonalButton(
-                    onClick = onApplyCrop,
-                    enabled = !applied,
-                    shape = RoundedCornerShape(12.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Crop,
-                        contentDescription = stringResource(R.string.apply_crop),
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                FilledTonalButton(
-                    onClick = onSave,
-                    enabled = !applying,
-                    shape = RoundedCornerShape(12.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Save,
-                        contentDescription = stringResource(R.string.save),
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                FilledTonalButton(
-                    onClick = onShare,
-                    enabled = !applying,
-                    shape = RoundedCornerShape(12.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Share,
-                        contentDescription = stringResource(R.string.share),
-                    )
+                    TextButton(
+                        onClick = onReset,
+                        // クロップ範囲が全範囲のままの時（読み込み直後・リセット済み）はボタンを押せなくする。
+                        // ただしプレビューモードでは調整画面へ戻れるよう有効にしておく。
+                        enabled = applied || crop != Rect(0, 0, source.width, source.height),
+                    ) {
+                        Text(stringResource(R.string.reset))
+                    }
+                    Spacer(Modifier.weight(1f))
+                    FilledTonalButton(
+                        onClick = onApplyCrop,
+                        enabled = !applied,
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Crop,
+                            contentDescription = stringResource(R.string.apply_crop),
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    FilledTonalButton(
+                        onClick = onSave,
+                        enabled = !applying,
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Save,
+                            contentDescription = stringResource(R.string.save),
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    FilledTonalButton(
+                        onClick = onShare,
+                        enabled = !applying,
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Share,
+                            contentDescription = stringResource(R.string.share),
+                        )
+                    }
                 }
             }
         }
