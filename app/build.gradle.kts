@@ -4,6 +4,14 @@ plugins {
     alias(libs.plugins.aboutLibraries)
 }
 
+// libjpeg-turbo は CMake 経由で静的リンクされるため Gradle 依存として収集されない。
+// config ディレクトリの JSON で About 画面のライセンス一覧に手動追加する。
+aboutLibraries {
+    collect {
+        configPath = file("aboutlibraries-config")
+    }
+}
+
 android {
     namespace = "com.amesingularity.snipjpeg"
 

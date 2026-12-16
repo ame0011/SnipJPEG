@@ -1,0 +1,8 @@
+{
+  "uniqueId": "org.libjpeg-turbo:libjpeg-turbo",
+  "artifactVersion": "2.1.4",
+  "name": "libjpeg-turbo",
+  "description": "JPEG符号化・復号ライブラリ（静的ライブラリとして libsnipjpeg.so に埋め込み）",
+  "website": "https://github.com/libjpeg-turbo/libjpeg-turbo",
+  "licenses": ["libjpeg-turbo-ijg"]
+}
