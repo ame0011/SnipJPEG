@@ -1,0 +1,4 @@
+# AGP 9.5.3 / Gradle 9.6.0 で動作確認済みの JDK をピンする
+# （mise trust 後、gradlew は mise の java シム経由でこの JDK を使う）
+[tools]
+java = "temurin-25.0.5+8.0.LTS"
