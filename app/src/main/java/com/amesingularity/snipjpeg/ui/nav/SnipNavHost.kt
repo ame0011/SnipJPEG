@@ -6,7 +6,6 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -49,11 +48,7 @@ fun SnipNavHost(navController: NavHostController = rememberNavController()) {
             AboutScreen(onBack = { navController.popBackStack() })
         }
         composable(Routes.CROP) { entry ->
-            // ナビゲーションライブラリが既にデコード済みの場合でも、明示デコードは冪等
-            // （1 回デコード後は % が残らないため二重デコードしても無害）。
-            val sourcePath = remember(entry) {
-                Uri.decode(entry.arguments?.getString("sourcePath").orEmpty())
-            }
+            val sourcePath = entry.arguments?.getString("sourcePath").orEmpty()
             CropEditorRoute(sourcePath = sourcePath, onBack = { navController.popBackStack() })
         }
     }
