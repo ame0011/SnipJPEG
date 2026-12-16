@@ -6,7 +6,7 @@ include(ExternalProject)
 set(LJT_SRC ${CMAKE_CURRENT_SOURCE_DIR}/libjpeg-turbo)
 set(LJT_BUILD ${CMAKE_CURRENT_BINARY_DIR}/libjpeg-turbo-build)
 
-# libjpeg-turbo は add_subdirectory() での統合を明示的に禁止している（公式方针: ExternalProject_Add）。
+# libjpeg-turbo は add_subdirectory() での統合を明示的に禁止している（公式方針: ExternalProject_Add）。
 # NDK ツールチェーンと ABI を内側 configure へ転送し、Android 向け静的ライブラリをビルドさせる。
 ExternalProject_Add(libjpeg_turbo
   SOURCE_DIR "${LJT_SRC}"
@@ -31,7 +31,7 @@ ExternalProject_Add(libjpeg_turbo
   BUILD_BYPRODUCTS "${LJT_BUILD}/libjpeg.a"
 )
 
-# transupp.c（ロスレス変換サポート）は上流 CMake では jpeg ライブラリTargetsに
+# transupp.c（ロスレス変換サポート）は上流 CMake では jpeg ライブラリ Targets に
 # 含まれないため、ここで直接コンパイルする
 add_library(snipjpeg SHARED snipjpeg_jni.c "${LJT_SRC}/src/transupp.c")
 add_dependencies(snipjpeg libjpeg_turbo)
