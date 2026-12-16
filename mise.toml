@@ -8,6 +8,10 @@ java = "temurin-25.0.5+8.0.LTS"
 run = "gradlew.bat assembleDebug"
 description = "デバッグAPKをビルド"
 
+[tasks.install]
+run = "gradlew.bat installDebug"
+description = "デバッグAPKをビルドして実機/エミュレータにインストール"
+
 [tasks.release]
 run = "gradlew.bat assembleRelease"
 description = "リリースAPKをビルド (minify有効)"
