@@ -8,9 +8,13 @@
  * always encoded as progressive JPEG via jpeg_simple_progression(); the
  * original Huffman tables are re-derived by the encoder's optimization pass.
  *
- * EXIF (APP1) / ICC (APP2) / comment (0xFE) segments are walked from the
- * source and re-injected into the output, since jcopy marker support is
- * disabled here (deterministic metadata preservation).
+ * Metadata is walked from the source and re-injected into the output, since
+ * jcopy marker support is disabled here (deterministic metadata preservation):
+ * EXIF (APP1), ICC (APP2), COM (0xFE, each segment kept individually) and
+ * generic APPn segments - APP0 other than the JFIF header itself (JFXX
+ * extensions etc.), APP3-APP13, APP15, and APP14 other than the Adobe
+ * marker. The JFIF APP0 / Adobe APP14 headers are instead re-derived by the
+ * encoder from the detected colorspace.
  */
 #include <jni.h>
 #include <stdio.h>
@@ -47,28 +51,44 @@ static void snip_output_message(j_common_ptr cinfo) {
     __android_log_print(ANDROID_LOG_WARN, NLOG_TAG, "libjpeg: %s", buf);
 }
 
-/* ---------- metadata preserved across crop (EXIF / ICC / COM) ---------- */
+/* ---------- metadata preserved across crop (EXIF / ICC / APPn / COM) ---------- */
 
 typedef struct {
     unsigned char *exif;
     size_t exif_len;
-    unsigned char *com;
-    size_t com_len;
     unsigned char **icc;
     size_t *icc_len;
     int icc_count;
+    /* generic APPn: APP0 other than the JFIF header itself (JFXX etc.),
+     * APP3-APP13, APP15, and APP14 other than the Adobe marker. The real
+     * JFIF APP0 / Adobe APP14 are re-derived by the encoder. */
+    int *appn_marker;
+    unsigned char **appn;
+    size_t *appn_len;
+    int appn_count;
+    /* COM segments, kept individually (not concatenated) */
+    unsigned char **com;
+    size_t *com_len;
+    int com_count;
 } snip_meta;
 
 static void snip_meta_free(snip_meta *m) {
     free(m->exif);
-    free(m->com);
     for (int i = 0; i < m->icc_count; i++) free(m->icc[i]);
     free(m->icc);
     free(m->icc_len);
+    for (int i = 0; i < m->appn_count; i++) free(m->appn[i]);
+    free(m->appn);
+    free(m->appn_len);
+    free(m->appn_marker);
+    for (int i = 0; i < m->com_count; i++) free(m->com[i]);
+    free(m->com);
+    free(m->com_len);
     memset(m, 0, sizeof(*m));
 }
 
-/* Walk JPEG segments up to SOS, stashing EXIF(APP1)/ICC(APP2)/COM payloads. */
+/* Walk JPEG segments up to SOS, stashing EXIF(APP1)/ICC(APP2)/COM payloads
+ * and generic APPn segments (see snip_meta). */
 static int snip_meta_walk(const char *path, snip_meta *m) {
     memset(m, 0, sizeof(*m));
     FILE *f = fopen(path, "rb");
@@ -116,12 +136,49 @@ static int snip_meta_walk(const char *path, snip_meta *m) {
                 buf = NULL;
             }
         } else if (c == 0xFE) {
-            unsigned char *n = (unsigned char *)realloc(m->com, m->com_len + (size_t)payload_len);
-            if (n != NULL) {
-                m->com = n;
-                memcpy(m->com + m->com_len, buf, (size_t)payload_len);
-                m->com_len += (size_t)payload_len;
+            unsigned char **n_com =
+                (unsigned char **)realloc(m->com, (size_t)(m->com_count + 1) * sizeof(*n_com));
+            size_t *n_clen =
+                (size_t *)realloc(m->com_len, (size_t)(m->com_count + 1) * sizeof(*n_clen));
+            if (n_com != NULL) m->com = n_com;
+            if (n_clen != NULL) m->com_len = n_clen;
+            if (n_com != NULL && n_clen != NULL) {
+                m->com[m->com_count] = buf;
+                m->com_len[m->com_count] = (size_t)payload_len;
+                m->com_count++;
                 buf = NULL;
+            }
+        } else if (c == 0xE0 || c == 0xEE || (c >= 0xE3 && c <= 0xED) || c == 0xEF) {
+            /* Generic APPn segments:
+             * - APP0: keep only when it is not the JFIF header itself (JFXX
+             *   extensions / private APP0); the encoder re-emits JFIF APP0.
+             * - APP14: keep only when it does not start with "Adobe" (the
+             *   real Adobe APP14 is re-derived by the encoder, mirroring the
+             *   duplicate rejection in jcopy_markers_execute()).
+             * - APP3-APP13 / APP15: keep all.
+             */
+            int keep = 1;
+            if (c == 0xE0)
+                keep = (payload_len < 5 || memcmp(buf, "JFIF\0", 5) != 0);
+            else if (c == 0xEE)
+                keep = (payload_len < 5 || memcmp(buf, "Adobe", 5) != 0);
+            if (keep) {
+                int *n_mark =
+                    (int *)realloc(m->appn_marker, (size_t)(m->appn_count + 1) * sizeof(*n_mark));
+                unsigned char **n_appn = (unsigned char **)realloc(
+                    m->appn, (size_t)(m->appn_count + 1) * sizeof(*n_appn));
+                size_t *n_alen =
+                    (size_t *)realloc(m->appn_len, (size_t)(m->appn_count + 1) * sizeof(*n_alen));
+                if (n_mark != NULL) m->appn_marker = n_mark;
+                if (n_appn != NULL) m->appn = n_appn;
+                if (n_alen != NULL) m->appn_len = n_alen;
+                if (n_mark != NULL && n_appn != NULL && n_alen != NULL) {
+                    m->appn_marker[m->appn_count] = c;
+                    m->appn[m->appn_count] = buf;
+                    m->appn_len[m->appn_count] = (size_t)payload_len;
+                    m->appn_count++;
+                    buf = NULL;
+                }
             }
         }
         free(buf);
@@ -135,8 +192,10 @@ static void snip_meta_write(j_compress_ptr cinfo, const snip_meta *m) {
         jpeg_write_marker(cinfo, JPEG_APP0 + 1, m->exif, (unsigned int)m->exif_len);
     for (int i = 0; i < m->icc_count; i++)
         jpeg_write_marker(cinfo, JPEG_APP0 + 2, m->icc[i], (unsigned int)m->icc_len[i]);
-    if (m->com != NULL)
-        jpeg_write_marker(cinfo, JPEG_COM, m->com, (unsigned int)m->com_len);
+    for (int i = 0; i < m->appn_count; i++)
+        jpeg_write_marker(cinfo, m->appn_marker[i], m->appn[i], (unsigned int)m->appn_len[i]);
+    for (int i = 0; i < m->com_count; i++)
+        jpeg_write_marker(cinfo, JPEG_COM, m->com[i], (unsigned int)m->com_len[i]);
 }
 
 /* ---------- EXIF orientation parsing (IFD0 tag 0x0112) ---------- */
