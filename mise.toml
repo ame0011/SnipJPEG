@@ -2,3 +2,24 @@
 # （mise trust 後、gradlew は mise の java シム経由でこの JDK を使う）
 [tools]
 java = "temurin-25.0.5+8.0.LTS"
+
+# ビルド系タスク (mise run <task>)
+[tasks.build]
+run = "gradlew.bat assembleDebug"
+description = "デバッグAPKをビルド"
+
+[tasks.release]
+run = "gradlew.bat assembleRelease"
+description = "リリースAPKをビルド (minify有効)"
+
+[tasks.test]
+run = "gradlew.bat testDebugUnitTest"
+description = "ユニットテストを実行"
+
+[tasks.lint]
+run = "gradlew.bat lintDebug"
+description = "Lintを実行"
+
+[tasks.clean]
+run = "gradlew.bat clean"
+description = "ビルド成果物をクリーン"
