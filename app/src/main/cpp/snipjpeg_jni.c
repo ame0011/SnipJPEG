@@ -3,8 +3,10 @@
  *
  * The crop uses the same pipeline as jpegtran: read the source as DCT
  * coefficients, copy the requested (iMCU-aligned) block region verbatim,
- * and write it back with the original quantization/Huffman tables - no
- * recompression, hence lossless.
+ * and write it back - no recompression, hence lossless (coefficients are
+ * preserved exactly; only the scan/Huffman encoding differs). Output is
+ * always encoded as progressive JPEG via jpeg_simple_progression(); the
+ * original Huffman tables are re-derived by the encoder's optimization pass.
  *
  * EXIF (APP1) / ICC (APP2) / comment (0xFE) segments are walked from the
  * source and re-injected into the output, since jcopy marker support is
@@ -287,6 +289,8 @@ static int do_crop(const char *src, const char *dst, int x, int y, int w, int h)
     jpeg_create_compress(&dstinfo);
     dst_created = 1;
     jpeg_copy_critical_parameters(&srcinfo, &dstinfo);
+    /* always emit progressive JPEG (coefficients untouched: lossless) */
+    jpeg_simple_progression(&dstinfo);
     dst_coefs = jtransform_adjust_parameters(&srcinfo, &dstinfo, src_coefs, &xopt);
 
     /* coefficients are fully consumed; close the input before writing */

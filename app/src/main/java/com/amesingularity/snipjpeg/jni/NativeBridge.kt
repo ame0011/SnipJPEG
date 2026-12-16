@@ -19,6 +19,7 @@ object NativeBridge {
 
     /**
      * ロスレス切り抜き（ソースピクセル空間）。
+     * 出力は常にプログレッシブ JPEG（DCT 係数はそのまま保持されロスレス）。
      *
      * @param x,y,width,height ソースピクセル座標・サイズ（iMCU整列であること）
      * @return 0 = 成功、それ以外 = 失敗
