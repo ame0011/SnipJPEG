@@ -16,4 +16,5 @@
     <string name="error_open">画像を開けませんでした</string>
     <string name="error_not_jpeg">JPEG 以外の画像には対応していません</string>
     <string name="error_lossless">ロスレス JPEG には対応していません</string>
+    <string name="error_too_small">画像が小さすぎるため対応していません</string>
 </resources>

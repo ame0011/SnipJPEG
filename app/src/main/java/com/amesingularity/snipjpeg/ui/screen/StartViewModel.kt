@@ -54,6 +54,13 @@ class StartViewModel(app: Application) : AndroidViewModel(app) {
                 _errorMessage.value = appString(com.amesingularity.snipjpeg.R.string.error_lossless)
                 return@launch
             }
+            // MCU（切り抜きの最小単位）より小さい画像は確定矩形のクランプ上限が負となり
+            // 例外となるため入力時点ではじく
+            if (info[0] < info[2] || info[1] < info[3]) {
+                Log.w(TAG, "sub-MCU image rejected: $copied ${info[0]}x${info[1]} mcu=${info[2]}x${info[3]}")
+                _errorMessage.value = appString(com.amesingularity.snipjpeg.R.string.error_too_small)
+                return@launch
+            }
             Log.i(TAG, "source ready: $copied info=${info.joinToString()}")
             _imageReady.trySend(copied)
         }
