@@ -6,7 +6,8 @@ coil = "3.7.0"
 coreKtx = "1.19.1"
 activityCompose = "1.13.0"
 composeBom = "2026.12.00"
-lifecycle = "2.8.7"
+# Compose BOM は lifecycle を管理しないため明示ピン（推移解決の上限 2.11.0 に整合）
+lifecycle = "2.11.0"
 navigation = "2.10.2"
 aboutLibraries = "15.3.0"
 
