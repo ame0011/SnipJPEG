@@ -375,7 +375,12 @@ fun CropEditorScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = onReset) {
+                TextButton(
+                    onClick = onReset,
+                    // クロップ範囲が全範囲のままの時（読み込み直後・リセット済み）はボタンを押せなくする。
+                    // ただしプレビューモードでは調整画面へ戻れるよう有効にしておく。
+                    enabled = applied || crop != Rect(0, 0, source.width, source.height),
+                ) {
                     Text(stringResource(R.string.reset))
                 }
                 Spacer(Modifier.width(8.dp))
