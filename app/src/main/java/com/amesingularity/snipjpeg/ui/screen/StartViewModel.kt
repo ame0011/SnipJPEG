@@ -55,7 +55,7 @@ class StartViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun copyToCache(uri: Uri): String? {
         val app = getApplication<Application>()
-        val dst = File(app.cacheDir, "src_${System.currentTimeMillis()}.jpg")
+        val dst = File(app.cacheDir, SOURCE_PREFIX + System.currentTimeMillis() + ".jpg")
         return try {
             val input = app.contentResolver.openInputStream(uri)
             if (input == null) {
@@ -63,6 +63,7 @@ class StartViewModel(app: Application) : AndroidViewModel(app) {
                 return null
             }
             input.use { ins -> dst.outputStream().use { ins.copyTo(it) } }
+            purgeOldSources(dst)
             dst.absolutePath
         } catch (t: Throwable) {
             Log.e(TAG, "copyToCache error", t)
@@ -70,10 +71,20 @@ class StartViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** 現在のソース以外の古いコピーを削除する（エディタは同時1ソースのみ保持するため蓄積防止）。 */
+    private fun purgeOldSources(keep: File) {
+        getApplication<Application>().cacheDir
+            .listFiles { f -> f.name.startsWith(SOURCE_PREFIX) && f != keep }
+            ?.forEach { it.delete() }
+    }
+
     private fun appString(@androidx.annotation.StringRes id: Int): String =
         getApplication<Application>().getString(id)
 
     companion object {
         private const val TAG = "SnipJPEG-StartVM"
+
+        /** ソースキャッシュファイルの接頭辞（purgeOldSources が古いコピーの削除に使う）。 */
+        private const val SOURCE_PREFIX = "src_"
     }
 }
