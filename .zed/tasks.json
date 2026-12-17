@@ -1,0 +1,32 @@
+[
+  {
+    "label": "デバッグAPKをビルド",
+    "command": "mise",
+    "args": ["run", "build"]
+  },
+  {
+    "label": "デバッグAPKをビルドしてインストール",
+    "command": "mise",
+    "args": ["run", "install"]
+  },
+  {
+    "label": "リリースAPKをビルド",
+    "command": "mise",
+    "args": ["run", "release"]
+  },
+  {
+    "label": "ユニットテストを実行",
+    "command": "mise",
+    "args": ["run", "test"]
+  },
+  {
+    "label": "Lintを実行",
+    "command": "mise",
+    "args": ["run", "lint"]
+  },
+  {
+    "label": "ビルド成果物をクリーン",
+    "command": "mise",
+    "args": ["run", "clean"]
+  }
+]
