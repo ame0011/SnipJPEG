@@ -24,7 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -372,7 +372,7 @@ fun CropEditorScreen(
                         )
                     }
                     Spacer(Modifier.weight(1f))
-                    FilledTonalButton(
+                    Button(
                         onClick = onPreview,
                         modifier = Modifier.size(48.dp),
                         shape = RoundedCornerShape(12.dp),
