@@ -1,6 +1,5 @@
 package com.amesingularity.snipjpeg.ui.crop
 
-import android.content.Intent
 import android.graphics.Rect
 import android.os.Build
 import android.widget.Toast
@@ -10,8 +9,6 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,8 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Crop
-import androidx.compose.material.icons.filled.Save
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -31,10 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -43,17 +35,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -67,138 +56,107 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
-import coil3.compose.rememberAsyncImagePainter
-import coil3.request.ImageRequest
 import com.amesingularity.snipjpeg.R
-import kotlinx.coroutines.launch
 import java.io.File
 import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * ルートラッパー：VM 読み込み・crop 矩形とプレビュー状態の所有（rememberSaveable）・保存／共有フロー。
- *
- * crop 矩形はここと [CropEditorScreen] 側が所有する。Rect は Parcelable のため
- * rememberSaveable でプロセス死・画面回転またぎに復元できる（VM は再起動されるが
- * ソースパスはナビゲーション引数として復元され、readInfo で再構築される）。
+ * 切り抜き画面とプレビュー画面で共有するソース読み込みロジック：ローディングプレースホルダと
+ * エラー通知を担う。[CropEditorViewModel] が Ready になると [content] を表示する。
+ * 読み込み失敗（キャッシュファイル消滅など）は通知して [onBack] で遷移元へ戻る。
  */
 @Composable
-fun CropEditorRoute(sourcePath: String, onBack: () -> Unit) {
+internal fun SourceImageContent(
+    sourcePath: String,
+    onBack: () -> Unit,
+    content: @Composable (SourceImage) -> Unit,
+) {
     val vm: CropEditorViewModel = viewModel()
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val snackbarHostState = remember { SnackbarHostState() }
-    var applying by remember { mutableStateOf(false) }
 
     LaunchedEffect(sourcePath) { vm.load(sourcePath) }
-
     val state by vm.uiState.collectAsStateWithLifecycle()
-    val source = (state as? CropEditorViewModel.UiState.Ready)?.source
 
-    var crop by rememberSaveable { mutableStateOf<Rect?>(null) }
-    // クロップボタン押下後は切り抜き後のプレビュー表示（リセットで調整モードへ戻る）。
-    var applied by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(source) {
-        val s = source ?: return@LaunchedEffect
-        if (crop == null) crop = Rect(0, 0, s.width, s.height)
-    }
-
-    // 読み込み失敗（キャッシュファイル消滅など）：通知して開始画面へ戻る。
     LaunchedEffect(state) {
         val err = (state as? CropEditorViewModel.UiState.Error)?.message ?: return@LaunchedEffect
         Toast.makeText(context, err, Toast.LENGTH_LONG).show()
         onBack()
     }
 
-    val s = source
-    val c = crop
-    if (s != null && c != null) {
-        CropEditorScreen(
-            source = s,
-            crop = c,
-            applied = applied,
-            onCropChanged = { crop = snapAndClamp(s, it) },
-            onReset = {
-                crop = Rect(0, 0, s.width, s.height)
-                applied = false
-            },
-            onBack = onBack,
-            applying = applying,
-            onApplyCrop = { applied = true },
-            onSave = {
-                if (!applying) {
-                    applying = true
-                    scope.launch {
-                        val uri = vm.saveCrop(s, c)
-                        applying = false
-                        snackbarHostState.showSnackbar(
-                            context.getString(
-                                if (uri != null) R.string.saved_to_gallery else R.string.crop_failed,
-                            ),
-                        )
-                    }
-                }
-            },
-            onShare = {
-                if (!applying) {
-                    applying = true
-                    scope.launch {
-                        val uri = vm.cropForShare(s, c)
-                        applying = false
-                        if (uri != null) {
-                            val share = Intent(Intent.ACTION_SEND).apply {
-                                type = "image/jpeg"
-                                putExtra(Intent.EXTRA_STREAM, uri)
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            }
-                            context.startActivity(Intent.createChooser(share, null))
-                        } else {
-                            snackbarHostState.showSnackbar(
-                                context.getString(R.string.crop_failed),
-                            )
-                        }
-                    }
-                }
-            },
-            snackbarHostState = snackbarHostState,
-        )
+    val source = (state as? CropEditorViewModel.UiState.Ready)?.source
+    if (source != null) {
+        content(source)
     } else {
-        // 読み込み中：背景色のプレースホルダ
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background),
-            contentAlignment = Alignment.Center,
-        ) {
-            CircularProgressIndicator()
+        LoadingPlaceholder()
+    }
+}
+
+/** 読み込み中プレースホルダ：背景色の全面にスピナー。 */
+@Composable
+internal fun LoadingPlaceholder() {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+        contentAlignment = Alignment.Center,
+    ) {
+        CircularProgressIndicator()
+    }
+}
+
+/**
+ * ルートラッパー：crop 矩形の所有（rememberSaveable）と、切り抜きボタン押下時の
+ * 矩形のナビゲーション引数渡しが担当する。保存／共有はプレビュー画面側で行う。
+ *
+ * Rect は Parcelable のため crop 矩形は rememberSaveable でプロセス死・画面回転
+ * またぎに復元できる（VM は再起動されるがソースパスはナビゲーション引数として
+ * 復元され、readInfo で再構築される）。
+ */
+@Composable
+fun CropEditorRoute(
+    sourcePath: String,
+    onBack: () -> Unit,
+    onPreview: (Rect) -> Unit,
+) {
+    var crop by rememberSaveable { mutableStateOf<Rect?>(null) }
+
+    SourceImageContent(sourcePath = sourcePath, onBack = onBack) { source ->
+        // 初回読み込み時は全範囲を既定の切り抜き矩形にする。
+        LaunchedEffect(source) {
+            if (crop == null) crop = Rect(0, 0, source.width, source.height)
+        }
+        val c = crop
+        if (c != null) {
+            CropEditorScreen(
+                source = source,
+                crop = c,
+                onCropChanged = { crop = snapAndClamp(source, it) },
+                onBack = onBack,
+                onPreview = { onPreview(c) },
+            )
+        } else {
+            LoadingPlaceholder()
         }
     }
 }
 
 /**
  * クロップエディタ：画像表示＋MCUスナップする切り抜き枠（移動＋4隅リサイズ）。
- * 調整モード（applied=false）で枠をドラッグし、クロップボタンでプレビューモード
- * （applied=true、切り抜き後の画像のみ表示）へ切り替える。保存と共有は別ボタンが
- * 担当する。crop 矩形の所有は呼び出し側（[CropEditorRoute]）が担う。
+ * 枠をドラッグして調整し、切り抜きボタンでプレビュー画面へ遷移する。
+ * crop 矩形の所有は呼び出し側（[CropEditorRoute]）が担う。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CropEditorScreen(
     source: SourceImage,
     crop: Rect,
-    applied: Boolean,
     onCropChanged: (Rect) -> Unit,
-    onReset: () -> Unit,
     onBack: () -> Unit,
-    applying: Boolean,
-    onApplyCrop: () -> Unit,
-    onSave: () -> Unit,
-    onShare: () -> Unit,
-    snackbarHostState: SnackbarHostState,
+    onPreview: () -> Unit,
 ) {
     val density = LocalDensity.current
-    val context = LocalContext.current
 
     val (dispW, dispH) =
         OrientationMapper.displaySize(source.width, source.height, source.orientation)
@@ -254,7 +212,6 @@ fun CropEditorScreen(
                 ),
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
         Column(
@@ -282,99 +239,66 @@ fun CropEditorScreen(
                     if (imageBounds != r) imageBounds = r
                 }
 
-                if (applied) {
-                    // プレビューモード：切り抜き範囲のみを領域にフィットして描画する。
-                    val cropDispW = dispCrop.width().toFloat()
-                    val cropDispH = dispCrop.height().toFloat()
-                    val scale = min(areaW / cropDispW, areaH / cropDispH) // px per display unit
-                    val boxWdp = with(density) { (cropDispW * scale).toDp() }
-                    val boxHdp = with(density) { (cropDispH * scale).toDp() }
+                // フル画像＋切り抜き枠オーバーレイ＋ドラッグジェスチャ。
+                val scale = min(areaW / dispW, areaH / dispH) // px per display unit
+                val imgWdp = with(density) { (dispW * scale).toDp() }
+                val imgHdp = with(density) { (dispH * scale).toDp() }
+                // DrawScope（非 composable）から参照する色はここで解決する
+                val scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f)
+                val borderColor = MaterialTheme.colorScheme.primary
+                val handleColor = MaterialTheme.colorScheme.onPrimary
 
-                    // プレビューサイズまでのダウンサンプルをデコードに依頼する
-                    // （rememberAsyncImagePainter は既定で原寸ロードになるため）。
-                    val painter = rememberAsyncImagePainter(
-                        ImageRequest.Builder(context)
-                            .data(File(source.path))
-                            .size((dispW * scale).roundToInt(), (dispH * scale).roundToInt())
-                            .build(),
+                Box(
+                    modifier = Modifier
+                        .size(width = imgWdp, height = imgHdp)
+                        .align(Alignment.Center)
+                        .then(trackImageBounds),
+                ) {
+                    AsyncImage(
+                        model = File(source.path),
+                        contentDescription = null,
+                        contentScale = ContentScale.FillBounds,
+                        modifier = Modifier.fillMaxSize(),
                     )
 
-                    Canvas(
-                        modifier = Modifier
-                            .size(width = boxWdp, height = boxHdp)
-                            .align(Alignment.Center)
-                            .clipToBounds()
-                            .then(trackImageBounds),
-                    ) {
-                        // フル画像をプレビュースケールで描画し、切り抜き範囲が原点へ来るよう平行移動する。
-                        translate(-dispCrop.left * scale, -dispCrop.top * scale) {
-                            with(painter) {
-                                draw(Size(dispW * scale, dispH * scale))
-                            }
+                    // 切り抜き枠のオーバーレイ
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val l = dispCrop.left * scale
+                        val t = dispCrop.top * scale
+                        val r = dispCrop.right * scale
+                        val b = dispCrop.bottom * scale
+                        val w = size.width
+                        val h = size.height
+                        // 外側を暗く
+                        drawRect(color = scrimColor, topLeft = Offset(0f, 0f), size = Size(w, t))
+                        drawRect(color = scrimColor, topLeft = Offset(0f, b), size = Size(w, h - b))
+                        drawRect(color = scrimColor, topLeft = Offset(0f, t), size = Size(l, b - t))
+                        drawRect(color = scrimColor, topLeft = Offset(r, t), size = Size(w - r, b - t))
+                        // 枠線
+                        drawRect(
+                            color = borderColor,
+                            topLeft = Offset(l, t),
+                            size = Size(r - l, b - t),
+                            style = Stroke(width = 2.dp.toPx()),
+                        )
+                        // 4隅ハンドル
+                        val handleR = 6.dp.toPx()
+                        for (pt in listOf(
+                            Offset(l, t), Offset(r, t), Offset(r, b), Offset(l, b),
+                        )) {
+                            drawCircle(handleColor, handleR, pt)
                         }
                     }
-                } else {
-                    // 調整モード：フル画像＋切り抜き枠オーバーレイ＋ドラッグジェスチャ。
-                    val scale = min(areaW / dispW, areaH / dispH) // px per display unit
-                    val imgWdp = with(density) { (dispW * scale).toDp() }
-                    val imgHdp = with(density) { (dispH * scale).toDp() }
-                    // DrawScope（非 composable）から参照する色はここで解決する
-                    val scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f)
-                    val borderColor = MaterialTheme.colorScheme.primary
-                    val handleColor = MaterialTheme.colorScheme.onPrimary
 
-                    Box(
-                        modifier = Modifier
-                            .size(width = imgWdp, height = imgHdp)
-                            .align(Alignment.Center)
-                            .then(trackImageBounds),
-                    ) {
-                        AsyncImage(
-                            model = File(source.path),
-                            contentDescription = null,
-                            contentScale = ContentScale.FillBounds,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-
-                        // 切り抜き枠のオーバーレイ
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            val l = dispCrop.left * scale
-                            val t = dispCrop.top * scale
-                            val r = dispCrop.right * scale
-                            val b = dispCrop.bottom * scale
-                            val w = size.width
-                            val h = size.height
-                            // 外側を暗く
-                            drawRect(color = scrimColor, topLeft = Offset(0f, 0f), size = Size(w, t))
-                            drawRect(color = scrimColor, topLeft = Offset(0f, b), size = Size(w, h - b))
-                            drawRect(color = scrimColor, topLeft = Offset(0f, t), size = Size(l, b - t))
-                            drawRect(color = scrimColor, topLeft = Offset(r, t), size = Size(w - r, b - t))
-                            // 枠線
-                            drawRect(
-                                color = borderColor,
-                                topLeft = Offset(l, t),
-                                size = Size(r - l, b - t),
-                                style = Stroke(width = 2.dp.toPx()),
-                            )
-                            // 4隅ハンドル
-                            val handleR = 6.dp.toPx()
-                            for (pt in listOf(
-                                Offset(l, t), Offset(r, t), Offset(r, b), Offset(l, b),
-                            )) {
-                                drawCircle(handleColor, handleR, pt)
-                            }
-                        }
-
-                        // ジェスチャ
-                        CropGestureLayer(
-                            dispCrop = dispCrop,
-                            scale = scale,
-                            source = source,
-                            currentCrop = crop,
-                            onCropChanged = onCropChanged,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
+                    // ジェスチャ
+                    CropGestureLayer(
+                        dispCrop = dispCrop,
+                        scale = scale,
+                        source = source,
+                        currentCrop = crop,
+                        onCropChanged = onCropChanged,
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 }
             }
 
@@ -390,57 +314,19 @@ fun CropEditorScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
+                FilledTonalButton(
+                    onClick = onPreview,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    shape = RoundedCornerShape(12.dp),
                 ) {
-                    TextButton(
-                        onClick = onReset,
-                        // クロップ範囲が全範囲のままの時（読み込み直後・リセット済み）はボタンを押せなくする。
-                        // ただしプレビューモードでは調整画面へ戻れるよう有効にしておく。
-                        enabled = applied || crop != Rect(0, 0, source.width, source.height),
-                    ) {
-                        Text(stringResource(R.string.reset))
-                    }
-                    Spacer(Modifier.weight(1f))
-                    FilledTonalButton(
-                        onClick = onApplyCrop,
-                        enabled = !applied,
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Crop,
-                            contentDescription = stringResource(R.string.apply_crop),
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Filled.Crop,
+                        contentDescription = null,
+                    )
                     Spacer(Modifier.width(8.dp))
-                    FilledTonalButton(
-                        onClick = onSave,
-                        enabled = !applying,
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Save,
-                            contentDescription = stringResource(R.string.save),
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    FilledTonalButton(
-                        onClick = onShare,
-                        enabled = !applying,
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Share,
-                            contentDescription = stringResource(R.string.share),
-                        )
-                    }
+                    Text(stringResource(R.string.apply_crop))
                 }
             }
         }

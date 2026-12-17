@@ -1,0 +1,263 @@
+package com.amesingularity.snipjpeg.ui.crop
+
+import android.content.Intent
+import android.graphics.Rect
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import coil3.compose.rememberAsyncImagePainter
+import coil3.request.ImageRequest
+import com.amesingularity.snipjpeg.R
+import kotlinx.coroutines.launch
+import java.io.File
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/** ナビゲーション引数 "left,top,right,bottom" 形式の crop 矩形を解釈する。不正形式時は null。 */
+internal fun parseCropRect(raw: String?): Rect? {
+    val parts = raw?.split(',') ?: return null
+    if (parts.size != 4) return null
+    val values = parts.map { it.toIntOrNull() ?: return null }
+    return Rect(values[0], values[1], values[2], values[3])
+}
+
+/**
+ * プレビュー画面のルートラッパー：保存／共有フローとスナックバーの所有を担当する。
+ * ソース情報は [SourceImageContent] 経由で読み込む（ヘッダ readInfo のみで軽量）。
+ * crop 矩形はナビゲーション引数由来のため、プロセス死・回転からも復元できる。
+ * 保存・共有後はこの画面に留まり、戻るで調整画面へ戻れる。
+ */
+@Composable
+fun CropPreviewRoute(
+    sourcePath: String,
+    crop: Rect,
+    onBack: () -> Unit,
+) {
+    // SourceImageContent 内と同じ NavBackStackEntry スコープで同一インスタンスを共有する。
+    val vm: CropEditorViewModel = viewModel()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    var applying by remember { mutableStateOf(false) }
+
+    SourceImageContent(sourcePath = sourcePath, onBack = onBack) { source ->
+        CropPreviewScreen(
+            source = source,
+            crop = crop,
+            onBack = onBack,
+            applying = applying,
+            onSave = {
+                if (!applying) {
+                    applying = true
+                    scope.launch {
+                        val uri = vm.saveCrop(source, crop)
+                        applying = false
+                        snackbarHostState.showSnackbar(
+                            context.getString(
+                                if (uri != null) R.string.saved_to_gallery else R.string.crop_failed,
+                            ),
+                        )
+                    }
+                }
+            },
+            onShare = {
+                if (!applying) {
+                    applying = true
+                    scope.launch {
+                        val uri = vm.cropForShare(source, crop)
+                        applying = false
+                        if (uri != null) {
+                            val share = Intent(Intent.ACTION_SEND).apply {
+                                type = "image/jpeg"
+                                putExtra(Intent.EXTRA_STREAM, uri)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(Intent.createChooser(share, null))
+                        } else {
+                            snackbarHostState.showSnackbar(
+                                context.getString(R.string.crop_failed),
+                            )
+                        }
+                    }
+                }
+            },
+            snackbarHostState = snackbarHostState,
+        )
+    }
+}
+
+/**
+ * 切り抜き結果プレビュー：切り抜き範囲のみを領域にフィットして描画する（即時表示）。
+ * 保存と共有は別ボタンが担当する。crop 矩形の所有は呼び出し側 ([CropPreviewRoute]) が担う。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CropPreviewScreen(
+    source: SourceImage,
+    crop: Rect,
+    onBack: () -> Unit,
+    applying: Boolean,
+    onSave: () -> Unit,
+    onShare: () -> Unit,
+    snackbarHostState: SnackbarHostState,
+) {
+    val density = LocalDensity.current
+    val context = LocalContext.current
+
+    val (dispW, dispH) =
+        OrientationMapper.displaySize(source.width, source.height, source.orientation)
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(text = stringResource(R.string.title_preview)) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_arrow_back),
+                            contentDescription = stringResource(R.string.back),
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onBackground,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground,
+                ),
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        containerColor = MaterialTheme.colorScheme.background,
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(horizontal = 16.dp),
+        ) {
+            BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                val areaW = constraints.maxWidth.toFloat()
+                val areaH = constraints.maxHeight.toFloat()
+
+                val dispCrop = OrientationMapper.toDisplay(
+                    crop, source.orientation, source.width, source.height,
+                )
+                // プレビューモード：切り抜き範囲のみを領域にフィットして描画する。
+                val cropDispW = dispCrop.width().toFloat()
+                val cropDispH = dispCrop.height().toFloat()
+                val scale = min(areaW / cropDispW, areaH / cropDispH) // px per display unit
+                val boxWdp = with(density) { (cropDispW * scale).toDp() }
+                val boxHdp = with(density) { (cropDispH * scale).toDp() }
+
+                // プレビューサイズまでのダウンサンプルをデコードに依頼する
+                // （rememberAsyncImagePainter は既定で原寸ロードになるため）。
+                val painter = rememberAsyncImagePainter(
+                    ImageRequest.Builder(context)
+                        .data(File(source.path))
+                        .size((dispW * scale).roundToInt(), (dispH * scale).roundToInt())
+                        .build(),
+                )
+
+                Canvas(
+                    modifier = Modifier
+                        .size(width = boxWdp, height = boxHdp)
+                        .align(Alignment.Center)
+                        .clipToBounds(),
+                ) {
+                    // フル画像をプレビュースケールで描画し、切り抜き範囲が原点へ来るよう平行移動する。
+                    translate(-dispCrop.left * scale, -dispCrop.top * scale) {
+                        with(painter) {
+                            draw(Size(dispW * scale, dispH * scale))
+                        }
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 12.dp),
+            ) {
+                Text(
+                    text = "${crop.width()} × ${crop.height()}",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Spacer(Modifier.weight(1f))
+                    FilledTonalButton(
+                        onClick = onSave,
+                        enabled = !applying,
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Save,
+                            contentDescription = stringResource(R.string.save),
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    FilledTonalButton(
+                        onClick = onShare,
+                        enabled = !applying,
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Share,
+                            contentDescription = stringResource(R.string.share),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,27 +1,36 @@
 package com.amesingularity.snipjpeg.ui.nav
 
+import android.graphics.Rect
 import android.net.Uri
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.amesingularity.snipjpeg.ui.about.AboutScreen
 import com.amesingularity.snipjpeg.ui.crop.CropEditorRoute
+import com.amesingularity.snipjpeg.ui.crop.CropPreviewRoute
+import com.amesingularity.snipjpeg.ui.crop.parseCropRect
 import com.amesingularity.snipjpeg.ui.screen.StartRoute
 
 /** ナビゲーションルートの定義。 */
 object Routes {
     const val START = "start"
     const val CROP = "crop/{sourcePath}"
+    const val CROP_PREVIEW = "cropPreview/{sourcePath}/{crop}"
     const val ABOUT = "about"
 
     /** キャッシュパスは "/" を含むため、ルート埋め込み前に URL エンコードする。 */
     fun crop(sourcePath: String) = "crop/${Uri.encode(sourcePath)}"
+
+    /** crop 矩形は "left,top,right,bottom" 形式で渡す。ソースパスは同様に URL エンコードする。 */
+    fun cropPreview(sourcePath: String, crop: Rect) =
+        "cropPreview/${Uri.encode(sourcePath)}/${crop.left},${crop.top},${crop.right},${crop.bottom}"
 }
 
 @Composable
@@ -49,7 +58,27 @@ fun SnipNavHost(navController: NavHostController = rememberNavController()) {
         }
         composable(Routes.CROP) { entry ->
             val sourcePath = entry.arguments?.getString("sourcePath").orEmpty()
-            CropEditorRoute(sourcePath = sourcePath, onBack = { navController.popBackStack() })
+            CropEditorRoute(
+                sourcePath = sourcePath,
+                onBack = { navController.popBackStack() },
+                onPreview = { crop ->
+                    navController.navigate(Routes.cropPreview(sourcePath, crop))
+                },
+            )
+        }
+        composable(Routes.CROP_PREVIEW) { entry ->
+            val sourcePath = entry.arguments?.getString("sourcePath").orEmpty()
+            val crop = parseCropRect(entry.arguments?.getString("crop"))
+            if (crop == null) {
+                // 引数が不正な場合は遷移元へ戻る。
+                LaunchedEffect(Unit) { navController.popBackStack() }
+            } else {
+                CropPreviewRoute(
+                    sourcePath = sourcePath,
+                    crop = crop,
+                    onBack = { navController.popBackStack() },
+                )
+            }
         }
     }
 }
