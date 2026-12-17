@@ -9,15 +9,18 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -36,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -144,8 +148,9 @@ fun CropEditorRoute(
 
 /**
  * クロップエディタ：画像表示＋MCUスナップする切り抜き枠（移動＋4隅リサイズ）。
- * 枠をドラッグして調整し、切り抜きボタンでプレビュー画面へ遷移する。
- * crop 矩形の所有は呼び出し側（[CropEditorRoute]）が担う。
+ * 枠をドラッグして調整（ドラッグ1ジェスチャ＝元に戻す／やり直しの1ステップ）し、
+ * 右端の切り抜きボタンでプレビュー画面へ遷移する。crop 矩形の所有は呼び出し側
+ * （[CropEditorRoute]）が担い、元に戻す／やり直しのスタックはここで所有する。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -157,6 +162,28 @@ fun CropEditorScreen(
     onPreview: () -> Unit,
 ) {
     val density = LocalDensity.current
+
+    // 元に戻す／やり直しの履歴。Rect は Parcelable なので listSaver で復元可能。
+    val rectListSaver = listSaver<List<Rect>, Rect>(
+        save = { it },
+        restore = { it },
+    )
+    var undoStack by rememberSaveable(stateSaver = rectListSaver) { mutableStateOf(listOf<Rect>()) }
+    var redoStack by rememberSaveable(stateSaver = rectListSaver) { mutableStateOf(listOf<Rect>()) }
+
+    fun undo() {
+        val prev = undoStack.lastOrNull() ?: return
+        undoStack = undoStack.dropLast(1)
+        redoStack = redoStack + crop
+        onCropChanged(prev)
+    }
+
+    fun redo() {
+        val next = redoStack.lastOrNull() ?: return
+        redoStack = redoStack.dropLast(1)
+        undoStack = undoStack + crop
+        onCropChanged(next)
+    }
 
     val (dispW, dispH) =
         OrientationMapper.displaySize(source.width, source.height, source.orientation)
@@ -297,6 +324,14 @@ fun CropEditorScreen(
                         source = source,
                         currentCrop = crop,
                         onCropChanged = onCropChanged,
+                        onGestureEnd = { before ->
+                            // ドラッグ終了時: 矩形が変わっていれば開始時矩形を
+                            // 元に戻すスタックへ積み、やり直しスタックをクリアする。
+                            if (before != crop) {
+                                undoStack = undoStack + before
+                                redoStack = emptyList()
+                            }
+                        },
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -314,26 +349,48 @@ fun CropEditorScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(8.dp))
-                FilledTonalButton(
-                    onClick = onPreview,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp),
-                    shape = RoundedCornerShape(12.dp),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Crop,
-                        contentDescription = null,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.apply_crop))
+                    IconButton(
+                        onClick = { undo() },
+                        enabled = undoStack.isNotEmpty(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Undo,
+                            contentDescription = stringResource(R.string.undo),
+                        )
+                    }
+                    IconButton(
+                        onClick = { redo() },
+                        enabled = redoStack.isNotEmpty(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Redo,
+                            contentDescription = stringResource(R.string.redo),
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    FilledTonalButton(
+                        onClick = onPreview,
+                        modifier = Modifier.size(48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Crop,
+                            contentDescription = stringResource(R.string.apply_crop),
+                        )
+                    }
                 }
             }
         }
     }
 }
 
-/** 本体ドラッグ（移動）＋4隅ハンドル（リサイズ）。source 空間で MCU スナップは呼び出し側で行う。 */
+/** 本体ドラッグ（移動）＋4隅ハンドル（リサイズ）。source 空間で MCU スナップは呼び出し側で行い、
+ * ジェスチャ終了時は開始時矩形を [onGestureEnd] へ返す（元に戻す履歴の確定に使用）。 */
 @Composable
 private fun CropGestureLayer(
     dispCrop: Rect,
@@ -341,6 +398,7 @@ private fun CropGestureLayer(
     source: SourceImage,
     currentCrop: Rect,
     onCropChanged: (Rect) -> Unit,
+    onGestureEnd: (Rect) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val dispCropState by rememberUpdatedState(dispCrop)
@@ -348,6 +406,7 @@ private fun CropGestureLayer(
     val cropState by rememberUpdatedState(currentCrop)
     val sourceState by rememberUpdatedState(source)
     val onCropChangedState by rememberUpdatedState(onCropChanged)
+    val onGestureEndState by rememberUpdatedState(onGestureEnd)
     val handleRadiusPx = with(LocalDensity.current) { 28.dp.toPx() }
 
     Box(
@@ -400,6 +459,9 @@ private fun CropGestureLayer(
                     }
                     onCropChangedState(next)
                 },
+                // 終了（キャンセル含む）: 開始時矩形を履歴確定の合図として返す。
+                onDragEnd = { onGestureEndState(startCrop) },
+                onDragCancel = { onGestureEndState(startCrop) },
             )
         },
     )
