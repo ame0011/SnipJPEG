@@ -8,3 +8,7 @@ build
 .externalNativeBuild
 .cxx
 local.properties
+
+# リリース署名の秘密情報（コミット禁止）
+keystore.properties
+keystore/
