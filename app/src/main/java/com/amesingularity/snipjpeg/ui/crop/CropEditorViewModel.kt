@@ -21,7 +21,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * エディタ表示に必要なソース画像情報（キャッシュ内パス＋ヘッダ信息）。
+ * エディタ表示に必要なソース画像情報（キャッシュ内パス＋ヘッダ情報）。
  */
 data class SourceImage(
     val path: String,      // キャッシュ内のソースファイル（ネイティブ入力）
@@ -50,7 +50,7 @@ class CropEditorViewModel(app: Application) : AndroidViewModel(app) {
 
     private var loadedPath: String? = null
 
-    /** キャッシュ内ファイルからヘッダ信息を読み、エディタ表示可能な状態にする。 */
+    /** キャッシュ内ファイルからヘッダ情報を読み、エディタ表示可能な状態にする。 */
     fun load(sourcePath: String) {
         // 成功済み・読み込み中の同一パスは再実行しない
         if (loadedPath == sourcePath) return
@@ -85,26 +85,46 @@ class CropEditorViewModel(app: Application) : AndroidViewModel(app) {
     /** ロスレス切り抜きをギャラリーへ保存し content URI を返す。失敗時 null。 */
     suspend fun saveCrop(source: SourceImage, crop: Rect): Uri? {
         val file = cropToCache(source, crop) ?: return null
-        return withContext(Dispatchers.IO) { insertToGallery(file) }
+        return try {
+            withContext(Dispatchers.IO) { insertToGallery(file) }
+        } finally {
+            // ギャラリーへ複製済みのため作業用キャッシュは残さない
+            file.delete()
+        }
     }
 
     /** ロスレス切り抜きを共有用 content URI 化する（ギャラリー保存はしない）。失敗時 null。 */
     suspend fun cropForShare(source: SourceImage, crop: Rect): Uri? {
         val file = cropToCache(source, crop) ?: return null
         val app = getApplication<Application>()
-        return runCatching {
+        return try {
             FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", file)
-        }.getOrNull()
+        } catch (t: Throwable) {
+            Log.e(TAG, "getUriForFile failed", t)
+            file.delete()
+            null
+        }
     }
 
-    /** ロスレス切り抜きをキャッシュ内へ書き出す（毎回上書き）。成功時ファイル、失敗時 null。 */
+    /**
+     * ロスレス切り抜きをキャッシュ内へ書き出す。共有中の chooser が読む前に上書きしないよう
+     * 毎回ユニーク名で作成し、古いキャッシュは一定数だけ残して掃除する。成功時ファイル、失敗時 null。
+     */
     private suspend fun cropToCache(source: SourceImage, crop: Rect): File? =
         withContext(Dispatchers.IO) {
             val app = getApplication<Application>()
             // FileProvider の root は「ファイルの親ディレクトリ」でなければならないため専用サブディレクトリを使う
             val dir = File(app.cacheDir, CROP_DIR_NAME)
-            dir.mkdirs()
-            val out = File(dir, CROP_FILE_NAME)
+            if (!dir.isDirectory && !dir.mkdirs()) {
+                Log.e(TAG, "failed to create crop cache dir: $dir")
+                return@withContext null
+            }
+            val out = try {
+                File.createTempFile(CROP_FILE_PREFIX, CROP_FILE_SUFFIX, dir)
+            } catch (t: Throwable) {
+                Log.e(TAG, "failed to create crop cache file", t)
+                return@withContext null
+            }
             val rc = NativeBridge.crop(
                 source.path,
                 out.path,
@@ -113,8 +133,23 @@ class CropEditorViewModel(app: Application) : AndroidViewModel(app) {
                 crop.width(),
                 crop.height(),
             )
-            if (rc != 0) null else out
+            if (rc != 0) {
+                out.delete()
+                null
+            } else {
+                pruneOldCrops(out)
+                out
+            }
         }
+
+    /** 最新の [keep] を含め [MAX_CACHED_CROPS] 個だけ残し、古い切り抜きキャッシュを削除する。 */
+    private fun pruneOldCrops(keep: File) {
+        val dir = keep.parentFile ?: return
+        val old = dir.listFiles { f ->
+            f.isFile && f != keep && f.name.startsWith(CROP_FILE_PREFIX)
+        }?.sortedByDescending { it.lastModified() } ?: return
+        old.drop(MAX_CACHED_CROPS - 1).forEach { it.delete() }
+    }
 
     /**
      * キャッシュ内の JPEG をギャラリーへ登録する。
@@ -175,8 +210,14 @@ class CropEditorViewModel(app: Application) : AndroidViewModel(app) {
         /** ロスレス切り抜き出力のサブディレクトリ名（FileProvider はこのディレクトリのみ公開）。 */
         private const val CROP_DIR_NAME = "crop"
 
-        /** ロスレス切り抜き出力の固定名（キャッシュ蓄積を防ぐため毎回上書き）。 */
-        private const val CROP_FILE_NAME = "crop_output.jpg"
+        /** 切り抜きキャッシュのファイル名接頭辞（古いファイルの一括掃除に使用）。 */
+        private const val CROP_FILE_PREFIX = "crop_"
+
+        /** 切り抜きキャッシュのファイル名接尾辞。 */
+        private const val CROP_FILE_SUFFIX = ".jpg"
+
+        /** 共有用に残す切り抜きキャッシュの最大個数（開いている chooser の読み出し猶予を確保しつつ蓄積を防ぐ）。 */
+        private const val MAX_CACHED_CROPS = 8
 
         /** API 29+ の保存先（Pictures 配下）。 */
         private const val RELATIVE_DIR = "Pictures/SnipJPEG"
