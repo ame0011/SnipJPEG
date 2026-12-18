@@ -10,11 +10,12 @@
  *
  * Metadata is walked from the source and re-injected into the output, since
  * jcopy marker support is disabled here (deterministic metadata preservation):
- * EXIF (APP1), ICC (APP2), COM (0xFE, each segment kept individually) and
- * generic APPn segments - APP0 other than the JFIF header itself (JFXX
- * extensions etc.), APP3-APP13, APP15, and APP14 other than the Adobe
- * marker. The JFIF APP0 / Adobe APP14 headers are instead re-derived by the
- * encoder from the detected colorspace.
+ * EXIF (APP1), non-Exif APP1 (XMP etc.), ICC (APP2), non-ICC APP2 (MPF/FPXR
+ * etc.), COM (0xFE, each segment kept individually) and the remaining generic
+ * APPn segments - APP0 other than the JFIF header itself (JFXX extensions
+ * etc.), APP3-APP13, APP15, and APP14 other than the Adobe marker. The JFIF
+ * APP0 / Adobe APP14 headers are instead re-derived by the encoder from the
+ * detected colorspace.
  */
 #include <jni.h>
 #include <stdio.h>
@@ -60,8 +61,9 @@ typedef struct {
     size_t *icc_len;
     int icc_count;
     /* generic APPn: APP0 other than the JFIF header itself (JFXX etc.),
-     * APP3-APP13, APP15, and APP14 other than the Adobe marker. The real
-     * JFIF APP0 / Adobe APP14 are re-derived by the encoder. */
+     * non-Exif APP1 (XMP etc.), non-ICC APP2 (MPF/FPXR etc.), APP3-APP13,
+     * APP15, and APP14 other than the Adobe marker. The real JFIF APP0 /
+     * Adobe APP14 are re-derived by the encoder. */
     int *appn_marker;
     unsigned char **appn;
     size_t *appn_len;
@@ -119,6 +121,8 @@ static int snip_meta_walk(const char *path, snip_meta *m) {
         }
 
         if (c == 0xE1 && payload_len >= 6 && memcmp(buf, "Exif\0\0", 6) == 0) {
+            /* 複数の Exif APP1 がある場合は最後の 1 つを採用する（旧バッファは解放） */
+            free(m->exif);
             m->exif = buf;
             m->exif_len = (size_t)payload_len;
             buf = NULL;
@@ -148,10 +152,12 @@ static int snip_meta_walk(const char *path, snip_meta *m) {
                 m->com_count++;
                 buf = NULL;
             }
-        } else if (c == 0xE0 || c == 0xEE || (c >= 0xE3 && c <= 0xED) || c == 0xEF) {
+        } else if (c >= 0xE0 && c <= 0xEF) {
             /* Generic APPn segments:
              * - APP0: keep only when it is not the JFIF header itself (JFXX
              *   extensions / private APP0); the encoder re-emits JFIF APP0.
+             * - APP1/APP2: non-Exif APP1 (XMP etc.) and non-ICC APP2
+             *   (MPF/FPXR etc.) also land here and are preserved.
              * - APP14: keep only when it does not start with "Adobe" (the
              *   real Adobe APP14 is re-derived by the encoder, mirroring the
              *   duplicate rejection in jcopy_markers_execute()).
