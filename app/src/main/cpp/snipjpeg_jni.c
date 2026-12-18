@@ -96,6 +96,31 @@ static void snip_meta_free(snip_meta *m) {
     memset(m, 0, sizeof(*m));
 }
 
+/**
+ * マーカー配列（ポインタ配列と長さ配列）を 1 要素分拡張する。
+ * realloc が成功した側は即座にフィールドへ反映するため、片方が失敗しても
+ * 既存ポインタが解放済み領域を指す（UAF）ことはない。失敗時は 0 を返す。
+ */
+static int snip_meta_grow(unsigned char ***items, size_t **lens, int count) {
+    unsigned char **n_items =
+        (unsigned char **)realloc(*items, (size_t)(count + 1) * sizeof(*n_items));
+    if (n_items == NULL) return 0;
+    *items = n_items;
+    size_t *n_lens = (size_t *)realloc(*lens, (size_t)(count + 1) * sizeof(*n_lens));
+    if (n_lens == NULL) return 0;
+    *lens = n_lens;
+    return 1;
+}
+
+/** 汎用 APPn 用に、マーカー番号配列と本体配列を 1 要素分拡張する。 */
+static int snip_meta_grow_appn(snip_meta *m) {
+    int *n_mark =
+        (int *)realloc(m->appn_marker, (size_t)(m->appn_count + 1) * sizeof(*n_mark));
+    if (n_mark == NULL) return 0;
+    m->appn_marker = n_mark;
+    return snip_meta_grow(&m->appn, &m->appn_len, m->appn_count);
+}
+
 /* Walk JPEG segments up to SOS, stashing EXIF(APP1)/ICC(APP2)/COM payloads
  * and generic APPn segments (see snip_meta). */
 static int snip_meta_walk(const char *path, snip_meta *m) {
@@ -134,26 +159,14 @@ static int snip_meta_walk(const char *path, snip_meta *m) {
             m->exif_len = (size_t)payload_len;
             buf = NULL;
         } else if (c == 0xE2 && payload_len >= 12 && memcmp(buf, "ICC_PROFILE", 11) == 0) {
-            unsigned char **n_icc =
-                (unsigned char **)realloc(m->icc, (size_t)(m->icc_count + 1) * sizeof(*n_icc));
-            size_t *n_len =
-                (size_t *)realloc(m->icc_len, (size_t)(m->icc_count + 1) * sizeof(*n_len));
-            if (n_icc != NULL && n_len != NULL) {
-                m->icc = n_icc;
-                m->icc_len = n_len;
+            if (snip_meta_grow(&m->icc, &m->icc_len, m->icc_count)) {
                 m->icc[m->icc_count] = buf;
                 m->icc_len[m->icc_count] = (size_t)payload_len;
                 m->icc_count++;
                 buf = NULL;
             }
         } else if (c == 0xFE) {
-            unsigned char **n_com =
-                (unsigned char **)realloc(m->com, (size_t)(m->com_count + 1) * sizeof(*n_com));
-            size_t *n_clen =
-                (size_t *)realloc(m->com_len, (size_t)(m->com_count + 1) * sizeof(*n_clen));
-            if (n_com != NULL) m->com = n_com;
-            if (n_clen != NULL) m->com_len = n_clen;
-            if (n_com != NULL && n_clen != NULL) {
+            if (snip_meta_grow(&m->com, &m->com_len, m->com_count)) {
                 m->com[m->com_count] = buf;
                 m->com_len[m->com_count] = (size_t)payload_len;
                 m->com_count++;
@@ -175,23 +188,12 @@ static int snip_meta_walk(const char *path, snip_meta *m) {
                 keep = (payload_len < 5 || memcmp(buf, "JFIF\0", 5) != 0);
             else if (c == 0xEE)
                 keep = (payload_len < 5 || memcmp(buf, "Adobe", 5) != 0);
-            if (keep) {
-                int *n_mark =
-                    (int *)realloc(m->appn_marker, (size_t)(m->appn_count + 1) * sizeof(*n_mark));
-                unsigned char **n_appn = (unsigned char **)realloc(
-                    m->appn, (size_t)(m->appn_count + 1) * sizeof(*n_appn));
-                size_t *n_alen =
-                    (size_t *)realloc(m->appn_len, (size_t)(m->appn_count + 1) * sizeof(*n_alen));
-                if (n_mark != NULL) m->appn_marker = n_mark;
-                if (n_appn != NULL) m->appn = n_appn;
-                if (n_alen != NULL) m->appn_len = n_alen;
-                if (n_mark != NULL && n_appn != NULL && n_alen != NULL) {
-                    m->appn_marker[m->appn_count] = c;
-                    m->appn[m->appn_count] = buf;
-                    m->appn_len[m->appn_count] = (size_t)payload_len;
-                    m->appn_count++;
-                    buf = NULL;
-                }
+            if (keep && snip_meta_grow_appn(m)) {
+                m->appn_marker[m->appn_count] = c;
+                m->appn[m->appn_count] = buf;
+                m->appn_len[m->appn_count] = (size_t)payload_len;
+                m->appn_count++;
+                buf = NULL;
             }
         }
         free(buf);
