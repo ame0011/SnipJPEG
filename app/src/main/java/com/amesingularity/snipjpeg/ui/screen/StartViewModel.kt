@@ -8,14 +8,19 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.amesingularity.snipjpeg.jni.NativeBridge
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
 import java.io.File
 
 /**
@@ -49,45 +54,77 @@ class StartViewModel(app: Application) : AndroidViewModel(app) {
     private val _imageReady = Channel<String>(Channel.BUFFERED)
     val imageReady = _imageReady.receiveAsFlow()
 
+    /** 現在実行中の画像選択処理（新しい選択でキャンセルして直列化する）。 */
+    private var pickJob: Job? = null
+
     /** 選択された Uri をキャッシュへコピーし、ヘッダ信息を確認してエディタへ移行する。 */
     fun onImagePicked(uri: Uri) {
         Log.i(TAG, "picked: $uri")
-        viewModelScope.launch {
-            val copied = withContext(Dispatchers.IO) { copyToCache(uri) }
-            if (copied == null) {
-                Log.e(TAG, "copyToCache failed for $uri")
-                _errorMessage.value = appString(com.amesingularity.snipjpeg.R.string.error_open)
-                return@launch
+        val prev = pickJob
+        prev?.cancel()
+        // 新しい選択が入ったら保留中の巨大画像確認は破棄する（キャッシュも破棄）
+        _confirmLoad.value?.let { deleteCached(it.path) }
+        _confirmLoad.value = null
+        pickJob = viewModelScope.launch {
+            // 前の処理が完全に止まるまで待ち、コピー・キャッシュ削除が並行しないようにする
+            // （このジョブ自体がキャンセルされても待機は完遂し、後続との直列性を保つ）
+            withContext(NonCancellable) { prev?.join() }
+            ensureActive()
+
+            var copiedPath: String? = null
+            var handedOff = false
+            try {
+                // 古い選択や前回異常終了で残ったソースキャッシュを一掃してからコピーする
+                withContext(Dispatchers.IO) { purgeSources() }
+                ensureActive()
+
+                val copiedOk = withContext(Dispatchers.IO) {
+                    copiedPath = copyToCache(uri)
+                    copiedPath != null
+                }
+                if (!copiedOk) {
+                    Log.e(TAG, "copyToCache failed for $uri")
+                    _errorMessage.value = appString(com.amesingularity.snipjpeg.R.string.error_open)
+                    return@launch
+                }
+                val copied = copiedPath ?: return@launch
+
+                val info = withContext(Dispatchers.IO) { NativeBridge.readInfo(copied) }
+                if (info == null) {
+                    Log.e(TAG, "readInfo failed for $copied")
+                    _errorMessage.value = appString(com.amesingularity.snipjpeg.R.string.error_not_jpeg)
+                    return@launch
+                }
+                // ロスレス JPEG（SOF3 等）は DCT 係数コピーによるロスレス切り抜き不可のため入力時点ではじく
+                if (info[6] == 1) {
+                    Log.w(TAG, "lossless JPEG rejected: $copied")
+                    _errorMessage.value = appString(com.amesingularity.snipjpeg.R.string.error_lossless)
+                    return@launch
+                }
+                // MCU（切り抜きの最小単位）より小さい画像は確定矩形のクランプ上限が負となり
+                // 例外となるため入力時点ではじく
+                if (info[0] < info[2] || info[1] < info[3]) {
+                    Log.w(TAG, "sub-MCU image rejected: $copied ${info[0]}x${info[1]} mcu=${info[2]}x${info[3]}")
+                    _errorMessage.value = appString(com.amesingularity.snipjpeg.R.string.error_too_small)
+                    return@launch
+                }
+                // 巨大画像：切り抜き必要メモリの推定値が端末予算を超える場合、
+                // 遷移を保留して確認ダイアログを出し、続行か中止かをユーザーに選ばせる
+                val budgetMB = withContext(Dispatchers.IO) { memoryBudgetMB() }
+                ensureActive()
+                if (info[7].toLong() > budgetMB) {
+                    Log.w(TAG, "large image needs confirmation: $copied ${info[0]}x${info[1]} ~${info[7]}MB")
+                    _confirmLoad.value = LargeImageWarning(copied, info[0], info[1], info[7])
+                    handedOff = true
+                    return@launch
+                }
+                Log.i(TAG, "source ready: $copied info=${info.joinToString()}")
+                _imageReady.send(copied)
+                handedOff = true
+            } finally {
+                // エディタへ引き継がなかったコピーは失敗・キャンセル時に残留させない
+                if (!handedOff) copiedPath?.let { deleteCached(it) }
             }
-            val info = withContext(Dispatchers.IO) { NativeBridge.readInfo(copied) }
-            if (info == null) {
-                Log.e(TAG, "readInfo failed for $copied")
-                _errorMessage.value = appString(com.amesingularity.snipjpeg.R.string.error_not_jpeg)
-                return@launch
-            }
-            // ロスレス JPEG（SOF3 等）は DCT 係数コピーによるロスレス切り抜き不可のため入力時点ではじく
-            if (info[6] == 1) {
-                Log.w(TAG, "lossless JPEG rejected: $copied")
-                _errorMessage.value = appString(com.amesingularity.snipjpeg.R.string.error_lossless)
-                return@launch
-            }
-            // MCU（切り抜きの最小単位）より小さい画像は確定矩形のクランプ上限が負となり
-            // 例外となるため入力時点ではじく
-            if (info[0] < info[2] || info[1] < info[3]) {
-                Log.w(TAG, "sub-MCU image rejected: $copied ${info[0]}x${info[1]} mcu=${info[2]}x${info[3]}")
-                _errorMessage.value = appString(com.amesingularity.snipjpeg.R.string.error_too_small)
-                return@launch
-            }
-            // 巨大画像：切り抜き必要メモリの推定値が端末予算を超える場合、
-            // 遷移を保留して確認ダイアログを出し、続行か中止かをユーザーに選ばせる
-            val budgetMB = withContext(Dispatchers.IO) { memoryBudgetMB() }
-            if (info[7].toLong() > budgetMB) {
-                Log.w(TAG, "large image needs confirmation: $copied ${info[0]}x${info[1]} ~${info[7]}MB")
-                _confirmLoad.value = LargeImageWarning(copied, info[0], info[1], info[7])
-                return@launch
-            }
-            Log.i(TAG, "source ready: $copied info=${info.joinToString()}")
-            _imageReady.trySend(copied)
         }
     }
 
@@ -95,41 +132,71 @@ class StartViewModel(app: Application) : AndroidViewModel(app) {
     fun confirmLargeLoad() {
         val warning = _confirmLoad.value ?: return
         _confirmLoad.value = null
-        _imageReady.trySend(warning.path)
+        if (_imageReady.trySend(warning.path).isFailure) {
+            deleteCached(warning.path)
+        }
     }
 
     /** ダイアログ中止時：保留中のソースとキャッシュコピーを破棄する。 */
     fun cancelLargeLoad() {
         val warning = _confirmLoad.value ?: return
         _confirmLoad.value = null
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) { File(warning.path).delete() }
-        }
+        viewModelScope.launch(Dispatchers.IO) { deleteCached(warning.path) }
     }
 
-    private fun copyToCache(uri: Uri): String? {
+    override fun onCleared() {
+        _confirmLoad.value?.let { deleteCached(it.path) }
+        _confirmLoad.value = null
+        super.onCleared()
+    }
+
+    /** 選択 Uri をキャッシュへコピーする。途中キャンセル・失敗時は書きかけファイルを削除する。 */
+    private suspend fun copyToCache(uri: Uri): String? {
         val app = getApplication<Application>()
         val dst = File(app.cacheDir, SOURCE_PREFIX + System.currentTimeMillis() + ".jpg")
-        return try {
+        var success = false
+        try {
             val input = app.contentResolver.openInputStream(uri)
             if (input == null) {
                 Log.e(TAG, "openInputStream returned null for $uri")
                 return null
             }
-            input.use { ins -> dst.outputStream().use { ins.copyTo(it) } }
-            purgeOldSources(dst)
-            dst.absolutePath
+            input.use { ins ->
+                dst.outputStream().use { out ->
+                    val buf = ByteArray(COPY_BUFFER_SIZE)
+                    while (true) {
+                        coroutineContext.ensureActive()
+                        val n = ins.read(buf)
+                        if (n < 0) break
+                        if (n > 0) out.write(buf, 0, n)
+                    }
+                }
+            }
+            success = true
+            return dst.absolutePath
+        } catch (e: CancellationException) {
+            throw e
         } catch (t: Throwable) {
             Log.e(TAG, "copyToCache error", t)
-            null
+            return null
+        } finally {
+            if (!success) dst.delete()
         }
     }
 
-    /** 現在のソース以外の古いコピーを削除する（エディタは同時1ソースのみ保持するため蓄積防止）。 */
-    private fun purgeOldSources(keep: File) {
+    /** ソースキャッシュ（src_*）をすべて削除する（前回選択・異常終了の残留を含む）。 */
+    private fun purgeSources() {
         getApplication<Application>().cacheDir
-            .listFiles { f -> f.name.startsWith(SOURCE_PREFIX) && f != keep }
+            .listFiles { f -> f.name.startsWith(SOURCE_PREFIX) }
             ?.forEach { it.delete() }
+    }
+
+    /** キャッシュファイルを削除する（失敗しても処理は継続する）。 */
+    private fun deleteCached(path: String) {
+        val f = File(path)
+        if (f.exists() && !f.delete()) {
+            Log.w(TAG, "failed to delete cache file: $path")
+        }
     }
 
     private fun appString(@androidx.annotation.StringRes id: Int): String =
@@ -148,8 +215,11 @@ class StartViewModel(app: Application) : AndroidViewModel(app) {
     companion object {
         private const val TAG = "SnipJPEG-StartVM"
 
-        /** ソースキャッシュファイルの接頭辞（purgeOldSources が古いコピーの削除に使う）。 */
+        /** ソースキャッシュファイルの接頭辞（purgeSources が古いコピーの削除に使う）。 */
         private const val SOURCE_PREFIX = "src_"
+
+        /** キャッシュコピーのバッファサイズ（キャンセル応答性のためチャンクごとに確認する）。 */
+        private const val COPY_BUFFER_SIZE = 64 * 1024
 
         /** 切り抜きメモリ予算 = 端末総 RAM ÷ この値。 */
         private const val MEMORY_BUDGET_DIVISOR = 4
