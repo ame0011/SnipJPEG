@@ -256,9 +256,11 @@ static int parse_orientation(const unsigned char *exif, size_t len) {
 static int do_read_info(const char *path, int result[8]) {
     struct jpeg_decompress_struct cinfo;
     snip_error_mgr jerr;
-    FILE *fp = NULL;
+    /* setjmp 後に変更され longjmp 後に cleanup で参照する値は volatile 必須
+     * （C 規格上、非 volatile の自動変数は longjmp 後に不定値となる）。 */
+    FILE *volatile fp = NULL;
     int rc = -1;
-    int created = 0;
+    volatile int created = 0;
     jmp_buf jmp;
 
     memset(&jerr, 0, sizeof(jerr));
@@ -331,10 +333,13 @@ static int do_crop(const char *src, const char *dst, int x, int y, int w, int h)
     snip_meta meta;
     jvirt_barray_ptr *src_coefs = NULL;
     jvirt_barray_ptr *dst_coefs = NULL;
-    FILE *fs = NULL;
-    FILE *fd = NULL;
+    /* setjmp 後に変更され longjmp 後に cleanup で参照する値は volatile 必須
+     * （C 規格上、非 volatile の自動変数は longjmp 後に不定値となる）。 */
+    FILE *volatile fs = NULL;
+    FILE *volatile fd = NULL;
+    volatile int src_created = 0;
+    volatile int dst_created = 0;
     int rc = -1;
-    int src_created = 0, dst_created = 0;
     jmp_buf jmp;
     char spec[64];
 
