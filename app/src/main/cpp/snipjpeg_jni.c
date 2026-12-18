@@ -236,7 +236,7 @@ static int sanitize_orientation(uint32_t v) {
 /** APP1 Exif ペイロード（先頭に "Exif\0\0"）から Orientation を読む。既定 1。 */
 static int parse_orientation(const unsigned char *exif, size_t len) {
     if (exif == NULL || len < 6 + 8) return 1;
-    /* "Exif\0\0" を飛ばした先が TIFF ヘッダ（バイトオーダー在此） */
+    /* "Exif\0\0" を飛ばした先が TIFF ヘッダ（バイトオーダーはこの位置） */
     const unsigned char *tiff = exif + 6;
     const size_t tlen = len - 6;
     int little;
