@@ -13,6 +13,7 @@ navigation = "2.10.2"
 # ブリッジ（OnBackInvokedDefaultInput 等）を直接参照するため明示ピンする
 navigationevent = "1.1.2"
 aboutLibraries = "15.3.0"
+junit = "4.13.2"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -32,6 +33,7 @@ androidx-material3 = { group = "androidx.compose.material3", name = "material3" 
 # material-icons は BOM 2025-02 以降更新凍結（1.7.8）だが静止画ベクター資産として継続利用可能
 androidx-compose-material-icons-extended = { group = "androidx.compose.material", name = "material-icons-extended" }
 aboutlibraries-compose-m3 = { module = "com.mikepenz:aboutlibraries-compose-m3", version.ref = "aboutLibraries" }
+junit = { group = "junit", name = "junit", version.ref = "junit" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
