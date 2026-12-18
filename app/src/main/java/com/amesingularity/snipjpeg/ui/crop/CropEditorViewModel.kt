@@ -259,8 +259,10 @@ internal fun snapAndClampCoords(
     val mh = src.imcuH
     var l = alignNearest(left, mw)
     var t = alignNearest(top, mh)
-    var rr = alignNearest(right, mw)
-    var b = alignNearest(bottom, mh)
+    // 右・下が画像端に達している場合は端数の iMCU 帯も含めて画像端まで選択する
+    // （端数が iMCU の半分未満でも画像端を切り落とさず、再スナップしても不変にする）
+    var rr = if (right >= src.width) src.width else alignNearest(right, mw)
+    var b = if (bottom >= src.height) src.height else alignNearest(bottom, mh)
     // 最低 1 iMCU
     if (rr - l < mw) rr = l + mw
     if (b - t < mh) b = t + mh
