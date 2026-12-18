@@ -1,7 +1,12 @@
 package com.amesingularity.snipjpeg.ui.crop
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Rect
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -45,6 +50,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.rememberAsyncImagePainter
 import coil3.request.ImageRequest
@@ -81,7 +87,39 @@ fun CropPreviewRoute(
     val snackbarHostState = remember { SnackbarHostState() }
     var applying by remember { mutableStateOf(false) }
 
+    // Configuration 変更に追従するよう、文字列は composition 中に解決しておく
+    // （コルーチン内で LocalContext.current.getString を呼ばない）。
+    val savedMessage = stringResource(R.string.saved_to_gallery)
+    val failedMessage = stringResource(R.string.crop_failed)
+    val permissionMessage = stringResource(R.string.error_storage_permission)
+
     SourceImageContent(sourcePath = sourcePath, onBack = onBack) { source ->
+        fun performSave() {
+            applying = true
+            scope.launch {
+                val uri = vm.saveCrop(source, crop)
+                applying = false
+                snackbarHostState.showSnackbar(
+                    if (uri != null) savedMessage else failedMessage,
+                )
+            }
+        }
+
+        // API 28 以下は公開 Pictures 配下への書き込みに WRITE_EXTERNAL_STORAGE の
+        // 実行時許可が必要（API 29+ は Scoped Storage のため不要）。
+        val savePermissionLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.RequestPermission(),
+        ) { granted ->
+            if (granted) {
+                performSave()
+            } else {
+                applying = false
+                scope.launch {
+                    snackbarHostState.showSnackbar(permissionMessage)
+                }
+            }
+        }
+
         CropPreviewScreen(
             source = source,
             crop = crop,
@@ -89,15 +127,20 @@ fun CropPreviewRoute(
             applying = applying,
             onSave = {
                 if (!applying) {
-                    applying = true
-                    scope.launch {
-                        val uri = vm.saveCrop(source, crop)
-                        applying = false
-                        snackbarHostState.showSnackbar(
-                            context.getString(
-                                if (uri != null) R.string.saved_to_gallery else R.string.crop_failed,
-                            ),
+                    val needsStoragePermission =
+                        Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
+                            ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.WRITE_EXTERNAL_STORAGE,
+                            ) != PackageManager.PERMISSION_GRANTED
+                    if (needsStoragePermission) {
+                        // 許可ダイアログ中の多重タップを防ぐ（結果は launcher 側で処理）
+                        applying = true
+                        savePermissionLauncher.launch(
+                            Manifest.permission.WRITE_EXTERNAL_STORAGE,
                         )
+                    } else {
+                        performSave()
                     }
                 }
             },
@@ -115,9 +158,7 @@ fun CropPreviewRoute(
                             }
                             context.startActivity(Intent.createChooser(share, null))
                         } else {
-                            snackbarHostState.showSnackbar(
-                                context.getString(R.string.crop_failed),
-                            )
+                            snackbarHostState.showSnackbar(failedMessage)
                         }
                     }
                 }

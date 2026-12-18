@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.ContentValues
 import android.graphics.Rect
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
 import androidx.core.content.FileProvider
@@ -110,12 +112,36 @@ class CropEditorViewModel(app: Application) : AndroidViewModel(app) {
             if (rc != 0) null else out
         }
 
+    /**
+     * キャッシュ内の JPEG をギャラリーへ登録する。
+     *
+     * API 29+ は Scoped Storage の手順（RELATIVE_PATH + IS_PENDING）で書き込む。
+     * API 28 以下は RELATIVE_PATH が存在しないため、公開 Pictures 配下の実パスを
+     * DATA に指定して MediaProvider に登録する（呼び出し前に WRITE_EXTERNAL_STORAGE
+     * の実行時許可が必要）。
+     */
+    @Suppress("DEPRECATION")
     private fun insertToGallery(file: File): Uri? = runCatching {
-        val cr = getApplication<Application>().contentResolver
+        val app = getApplication<Application>()
+        val cr = app.contentResolver
+        val displayName = "crop_${System.currentTimeMillis()}.jpg"
         val values = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, "crop_${System.currentTimeMillis()}.jpg")
+            put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
             put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/SnipJPEG")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.Images.Media.RELATIVE_PATH, RELATIVE_DIR)
+                // 書き込み途中のエントリをギャラリーから見せない（完了時に解除する）
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            } else {
+                val dir = File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
+                    LEGACY_DIR_NAME,
+                )
+                if (!dir.isDirectory && !dir.mkdirs()) {
+                    error("failed to create $dir")
+                }
+                put(MediaStore.Images.Media.DATA, File(dir, displayName).absolutePath)
+            }
         }
         val uri = cr.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
             ?: return@runCatching null
@@ -123,6 +149,12 @@ class CropEditorViewModel(app: Application) : AndroidViewModel(app) {
             // 出力ストリームへ書き込む。失敗・null ストリーム時は中途エントリを削除して null 扱いにする
             cr.openOutputStream(uri)?.use { os -> file.inputStream().use { it.copyTo(os) } }
                 ?: error("openOutputStream returned null")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val done = ContentValues().apply {
+                    put(MediaStore.Images.Media.IS_PENDING, 0)
+                }
+                cr.update(uri, done, null, null)
+            }
             uri
         } catch (t: Throwable) {
             cr.delete(uri, null, null)
@@ -141,6 +173,12 @@ class CropEditorViewModel(app: Application) : AndroidViewModel(app) {
 
         /** ロスレス切り抜き出力の固定名（キャッシュ蓄積を防ぐため毎回上書き）。 */
         private const val CROP_FILE_NAME = "crop_output.jpg"
+
+        /** API 29+ の保存先（Pictures 配下）。 */
+        private const val RELATIVE_DIR = "Pictures/SnipJPEG"
+
+        /** API 28 以下の保存先ディレクトリ名（Pictures 配下）。 */
+        private const val LEGACY_DIR_NAME = "SnipJPEG"
     }
 }
 

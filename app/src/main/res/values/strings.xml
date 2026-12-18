@@ -15,6 +15,7 @@
     <string name="share">共有</string>
     <string name="saved_to_gallery">保存しました</string>
     <string name="crop_failed">切り抜きに失敗しました</string>
+    <string name="error_storage_permission">保存にはストレージへのアクセス許可が必要です</string>
     <string name="error_open">画像を開けませんでした</string>
     <string name="error_not_jpeg">JPEG 以外の画像には対応していません</string>
     <string name="error_lossless">ロスレス JPEG には対応していません</string>
