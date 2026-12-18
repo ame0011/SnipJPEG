@@ -16,6 +16,13 @@
  * etc.), APP3-APP13, APP15, and APP14 other than the Adobe marker. The JFIF
  * APP0 / Adobe APP14 headers are instead re-derived by the encoder from the
  * detected colorspace.
+ *
+ * The Exif APP1 payload is adjusted in place after cropping: the stored image
+ * dimensions (IFD0 ImageWidth/ImageLength, ExifIFD PixelX/YDimension) are
+ * rewritten to the output size, and the embedded IFD1 thumbnail (which would
+ * otherwise still show the uncropped original) is detached and zeroed. No
+ * byte offsets or payload length change, so unrelated tags - including
+ * Orientation, GPS and MakerNote offsets - stay valid.
  */
 #include <jni.h>
 #include <stdio.h>
@@ -255,6 +262,123 @@ static int parse_orientation(const unsigned char *exif, size_t len) {
     return 1;
 }
 
+/* ---------- EXIF dimension fix-up / thumbnail removal (after crop) ---------- */
+
+/** IFD エントリの値フィールドへ 1 コンポーネントの寸法を書き込む（SHORT/LONG のみ）。 */
+static void set_exif_dimension(unsigned char *e, int little, uint32_t value) {
+    if (rd32(e + 4, little) != 1) return;
+    const uint16_t type = rd16(e + 2, little);
+    if (type == 3) {
+        if (value > 0xFFFF) value = 0xFFFF;
+        if (little) {
+            e[8] = (unsigned char)(value & 0xFF);
+            e[9] = (unsigned char)((value >> 8) & 0xFF);
+        } else {
+            e[8] = (unsigned char)((value >> 8) & 0xFF);
+            e[9] = (unsigned char)(value & 0xFF);
+        }
+    } else if (type == 4) {
+        if (little) {
+            e[8] = (unsigned char)(value & 0xFF);
+            e[9] = (unsigned char)((value >> 8) & 0xFF);
+            e[10] = (unsigned char)((value >> 16) & 0xFF);
+            e[11] = (unsigned char)((value >> 24) & 0xFF);
+        } else {
+            e[8] = (unsigned char)((value >> 24) & 0xFF);
+            e[9] = (unsigned char)((value >> 16) & 0xFF);
+            e[10] = (unsigned char)((value >> 8) & 0xFF);
+            e[11] = (unsigned char)(value & 0xFF);
+        }
+    }
+}
+
+/**
+ * 切り抜き後のサイズへ EXIF（"Exif\0\0" を含む APP1 ペイロード）をインプレース修正する。
+ *
+ * - IFD0 の ImageWidth/ImageLength と ExifIFD の PixelXDimension/PixelYDimension
+ *   （存在すれば）を出力サイズへ書き換える。型は元の SHORT/LONG を維持する。
+ * - IFD1（サムネイル）は切り抜き前の画像のままなので、IFD0 の next IFD ポインタを
+ *   0 にして切り離し、サムネイル JPEG と IFD1 本体もゼロ埋めして内容を消す。
+ * - バイト長・オフセットを一切変えないため、Orientation / GPS / Interop /
+ *   MakerNote などのオフセットは有効なまま保たれる。
+ * 破損・非対応の EXIF は何もしない（出力自体は成功させる）。
+ */
+static void fixup_exif_after_crop(unsigned char *exif, size_t len,
+                                  uint32_t width, uint32_t height) {
+    if (exif == NULL || len < 6 + 8) return;
+    if (memcmp(exif, "Exif\0\0", 6) != 0) return;
+    unsigned char *tiff = exif + 6;
+    const size_t tlen = len - 6;
+    int little;
+    if (tiff[0] == 'I' && tiff[1] == 'I') little = 1;
+    else if (tiff[0] == 'M' && tiff[1] == 'M') little = 0;
+    else return;
+    if (rd16(tiff + 2, little) != 42) return;
+
+    const uint32_t ifd0 = rd32(tiff + 4, little);
+    if ((size_t)ifd0 > tlen || tlen - (size_t)ifd0 < 2) return;
+    const size_t i0 = (size_t)ifd0;
+    const uint16_t count = rd16(tiff + i0, little);
+    const size_t dir_bytes = 2 + (size_t)count * 12;
+    if (tlen - i0 < dir_bytes) return; /* エントリ領域が途中で切れている */
+
+    /* IFD0: 主画像の寸法と ExifIFD ポインタを処理 */
+    uint32_t exif_ifd = 0;
+    for (uint16_t i = 0; i < count; i++) {
+        unsigned char *e = tiff + i0 + 2 + (size_t)i * 12;
+        const uint16_t tag = rd16(e, little);
+        if (tag == 0x0100) {
+            set_exif_dimension(e, little, width);
+        } else if (tag == 0x0101) {
+            set_exif_dimension(e, little, height);
+        } else if (tag == 0x8769 && rd16(e + 2, little) == 4 &&
+                   rd32(e + 4, little) == 1) {
+            exif_ifd = rd32(e + 8, little);
+        }
+    }
+
+    /* ExifIFD: PixelXDimension (0xA002) / PixelYDimension (0xA003) */
+    if (exif_ifd != 0 && (size_t)exif_ifd < tlen && tlen - (size_t)exif_ifd >= 2) {
+        const size_t si = (size_t)exif_ifd;
+        const uint16_t scount = rd16(tiff + si, little);
+        if (tlen - si >= 2 + (size_t)scount * 12) {
+            for (uint16_t i = 0; i < scount; i++) {
+                unsigned char *e = tiff + si + 2 + (size_t)i * 12;
+                const uint16_t tag = rd16(e, little);
+                if (tag == 0xA002) set_exif_dimension(e, little, width);
+                else if (tag == 0xA003) set_exif_dimension(e, little, height);
+            }
+        }
+    }
+
+    /* IFD1（サムネイル IFD）の切り離し。IFD0 末尾の next IFD ポインタが対象 */
+    const size_t next_off = i0 + dir_bytes;
+    if (tlen - next_off < 4) return;
+    const uint32_t ifd1 = rd32(tiff + next_off, little);
+    if (ifd1 != 0 && (size_t)ifd1 < tlen && tlen - (size_t)ifd1 >= 2) {
+        const size_t i1 = (size_t)ifd1;
+        const uint16_t n1 = rd16(tiff + i1, little);
+        const size_t d1_bytes = 2 + (size_t)n1 * 12;
+        if (tlen - i1 >= d1_bytes) {
+            uint32_t thumb_off = 0, thumb_len = 0;
+            for (uint16_t i = 0; i < n1; i++) {
+                const unsigned char *e = tiff + i1 + 2 + (size_t)i * 12;
+                const uint16_t tag = rd16(e, little);
+                if (rd16(e + 2, little) != 4 || rd32(e + 4, little) != 1) continue;
+                if (tag == 0x0201) thumb_off = rd32(e + 8, little);      /* JPEGInterchangeFormat */
+                else if (tag == 0x0202) thumb_len = rd32(e + 8, little); /* ...Length */
+            }
+            if (thumb_off != 0 && thumb_len != 0 &&
+                (size_t)thumb_off < tlen &&
+                tlen - (size_t)thumb_off >= (size_t)thumb_len) {
+                memset(tiff + thumb_off, 0, (size_t)thumb_len);
+            }
+            memset(tiff + i1, 0, d1_bytes);
+        }
+    }
+    memset(tiff + next_off, 0, 4);
+}
+
 /* ---------- internal implementations ---------- */
 
 /* result: [width, height, iMCU width px, iMCU height px, progressive(0/1),
@@ -391,6 +515,10 @@ static int do_crop(const char *src, const char *dst, int x, int y, int w, int h)
     /* always emit progressive JPEG (coefficients untouched: lossless) */
     jpeg_simple_progression(&dstinfo);
     dst_coefs = jtransform_adjust_parameters(&srcinfo, &dstinfo, src_coefs, &xopt);
+
+    /* EXIF の寸法を実際の出力サイズへ更新し、切り抜き前のサムネイルを除去する */
+    fixup_exif_after_crop(meta.exif, meta.exif_len,
+                          (uint32_t)xopt.output_width, (uint32_t)xopt.output_height);
 
     /* coefficients are fully consumed; close the input before writing */
     fclose(fs);
