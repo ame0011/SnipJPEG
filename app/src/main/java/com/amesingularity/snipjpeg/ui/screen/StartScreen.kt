@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,11 +52,13 @@ fun StartRoute(onImageReady: (String) -> Unit, onAbout: () -> Unit) {
     val vm: StartViewModel = viewModel()
     val errorMessage by vm.errorMessage.collectAsStateWithLifecycle()
     val largeImageWarning by vm.confirmLoad.collectAsStateWithLifecycle()
+    val processing by vm.isProcessing.collectAsStateWithLifecycle()
     LaunchedEffect(vm) {
         vm.imageReady.collect(onImageReady)
     }
     StartScreen(
         onPickImage = vm::onImagePicked,
+        processing = processing,
         errorMessage = errorMessage,
         onErrorShown = vm::consumeError,
         largeImageWarning = largeImageWarning,
@@ -72,6 +75,7 @@ fun StartRoute(onImageReady: (String) -> Unit, onAbout: () -> Unit) {
 @Composable
 fun StartScreen(
     onPickImage: (Uri) -> Unit,
+    processing: Boolean,
     errorMessage: String?,
     onErrorShown: () -> Unit,
     largeImageWarning: LargeImageWarning?,
@@ -93,9 +97,12 @@ fun StartScreen(
         if (uri != null) onPickImage(uri)
     }
     val openPicker = {
-        pickerLauncher.launch(
-            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-        )
+        // コピー・ヘッダ読み込み中は次の選択を抑止する（処理中はカードにローディング表示）
+        if (!processing) {
+            pickerLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+            )
+        }
     }
 
     Scaffold(
@@ -136,11 +143,16 @@ fun StartScreen(
                     .fillMaxWidth(),
                 contentAlignment = Alignment.Center,
             ) {
-                SelectionCard(onClick = openPicker)
+                SelectionCard(
+                    onClick = openPicker,
+                    enabled = !processing,
+                    processing = processing,
+                )
             }
 
             FilledTonalButton(
                 onClick = openPicker,
+                enabled = !processing,
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
                     .padding(bottom = 16.dp),
@@ -168,13 +180,17 @@ fun StartScreen(
 }
 
 @Composable
-private fun SelectionCard(onClick: () -> Unit) {
+private fun SelectionCard(
+    onClick: () -> Unit,
+    enabled: Boolean,
+    processing: Boolean,
+) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .clip(RoundedCornerShape(24.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(24.dp),
     ) {
         Box(
@@ -186,16 +202,25 @@ private fun SelectionCard(onClick: () -> Unit) {
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_scissors),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(48.dp),
-            )
+            if (processing) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(40.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            } else {
+                Icon(
+                    painter = painterResource(R.drawable.ic_scissors),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(48.dp),
+                )
+            }
         }
         Spacer(Modifier.height(16.dp))
         Text(
-            text = stringResource(R.string.select_image_to_start),
+            text = stringResource(
+                if (processing) R.string.processing_image else R.string.select_image_to_start,
+            ),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

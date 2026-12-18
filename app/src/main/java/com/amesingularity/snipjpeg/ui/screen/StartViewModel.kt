@@ -54,76 +54,90 @@ class StartViewModel(app: Application) : AndroidViewModel(app) {
     private val _imageReady = Channel<String>(Channel.BUFFERED)
     val imageReady = _imageReady.receiveAsFlow()
 
+    /** 画像選択後のコピー・ヘッダ読み込み中か（UI のローディング表示用）。 */
+    private val _isProcessing = MutableStateFlow(false)
+    val isProcessing: StateFlow<Boolean> = _isProcessing.asStateFlow()
+
     /** 現在実行中の画像選択処理（新しい選択でキャンセルして直列化する）。 */
     private var pickJob: Job? = null
 
-    /** 選択された Uri をキャッシュへコピーし、ヘッダ信息を確認してエディタへ移行する。 */
+    /** 選択ごとの通し番号（古い処理の完了で最新のローディング表示を消さないため）。 */
+    private var pickSeq = 0L
+
+    /** 選択された Uri をキャッシュへコピーし、ヘッダ情報を確認してエディタへ移行する。 */
     fun onImagePicked(uri: Uri) {
         Log.i(TAG, "picked: $uri")
         val prev = pickJob
         prev?.cancel()
+        val seq = ++pickSeq
+        _isProcessing.value = true
         // 新しい選択が入ったら保留中の巨大画像確認は破棄する（キャッシュも破棄）
         _confirmLoad.value?.let { deleteCached(it.path) }
         _confirmLoad.value = null
         pickJob = viewModelScope.launch {
-            // 前の処理が完全に止まるまで待ち、コピー・キャッシュ削除が並行しないようにする
-            // （このジョブ自体がキャンセルされても待機は完遂し、後続との直列性を保つ）
-            withContext(NonCancellable) { prev?.join() }
-            ensureActive()
-
-            var copiedPath: String? = null
-            var handedOff = false
             try {
-                // 古い選択や前回異常終了で残ったソースキャッシュを一掃してからコピーする
-                withContext(Dispatchers.IO) { purgeSources() }
+                // 前の処理が完全に止まるまで待ち、コピー・キャッシュ削除が並行しないようにする
+                // （このジョブ自体がキャンセルされても待機は完遂し、後続との直列性を保つ）
+                withContext(NonCancellable) { prev?.join() }
                 ensureActive()
 
-                val copiedOk = withContext(Dispatchers.IO) {
-                    copiedPath = copyToCache(uri)
-                    copiedPath != null
-                }
-                if (!copiedOk) {
-                    Log.e(TAG, "copyToCache failed for $uri")
-                    _errorMessage.value = appString(com.amesingularity.snipjpeg.R.string.error_open)
-                    return@launch
-                }
-                val copied = copiedPath ?: return@launch
+                var copiedPath: String? = null
+                var handedOff = false
+                try {
+                    // 古い選択や前回異常終了で残ったソースキャッシュを一掃してからコピーする
+                    withContext(Dispatchers.IO) { purgeSources() }
+                    ensureActive()
 
-                val info = withContext(Dispatchers.IO) { NativeBridge.readInfo(copied) }
-                if (info == null) {
-                    Log.e(TAG, "readInfo failed for $copied")
-                    _errorMessage.value = appString(com.amesingularity.snipjpeg.R.string.error_not_jpeg)
-                    return@launch
-                }
-                // ロスレス JPEG（SOF3 等）は DCT 係数コピーによるロスレス切り抜き不可のため入力時点ではじく
-                if (info[6] == 1) {
-                    Log.w(TAG, "lossless JPEG rejected: $copied")
-                    _errorMessage.value = appString(com.amesingularity.snipjpeg.R.string.error_lossless)
-                    return@launch
-                }
-                // MCU（切り抜きの最小単位）より小さい画像は確定矩形のクランプ上限が負となり
-                // 例外となるため入力時点ではじく
-                if (info[0] < info[2] || info[1] < info[3]) {
-                    Log.w(TAG, "sub-MCU image rejected: $copied ${info[0]}x${info[1]} mcu=${info[2]}x${info[3]}")
-                    _errorMessage.value = appString(com.amesingularity.snipjpeg.R.string.error_too_small)
-                    return@launch
-                }
-                // 巨大画像：切り抜き必要メモリの推定値が端末予算を超える場合、
-                // 遷移を保留して確認ダイアログを出し、続行か中止かをユーザーに選ばせる
-                val budgetMB = withContext(Dispatchers.IO) { memoryBudgetMB() }
-                ensureActive()
-                if (info[7].toLong() > budgetMB) {
-                    Log.w(TAG, "large image needs confirmation: $copied ${info[0]}x${info[1]} ~${info[7]}MB")
-                    _confirmLoad.value = LargeImageWarning(copied, info[0], info[1], info[7])
+                    val copiedOk = withContext(Dispatchers.IO) {
+                        copiedPath = copyToCache(uri)
+                        copiedPath != null
+                    }
+                    if (!copiedOk) {
+                        Log.e(TAG, "copyToCache failed for $uri")
+                        _errorMessage.value = appString(com.amesingularity.snipjpeg.R.string.error_open)
+                        return@launch
+                    }
+                    val copied = copiedPath ?: return@launch
+
+                    val info = withContext(Dispatchers.IO) { NativeBridge.readInfo(copied) }
+                    if (info == null) {
+                        Log.e(TAG, "readInfo failed for $copied")
+                        _errorMessage.value = appString(com.amesingularity.snipjpeg.R.string.error_not_jpeg)
+                        return@launch
+                    }
+                    // ロスレス JPEG（SOF3 等）は DCT 係数コピーによるロスレス切り抜き不可のため入力時点ではじく
+                    if (info[6] == 1) {
+                        Log.w(TAG, "lossless JPEG rejected: $copied")
+                        _errorMessage.value = appString(com.amesingularity.snipjpeg.R.string.error_lossless)
+                        return@launch
+                    }
+                    // MCU（切り抜きの最小単位）より小さい画像は確定矩形のクランプ上限が負となり
+                    // 例外となるため入力時点ではじく
+                    if (info[0] < info[2] || info[1] < info[3]) {
+                        Log.w(TAG, "sub-MCU image rejected: $copied ${info[0]}x${info[1]} mcu=${info[2]}x${info[3]}")
+                        _errorMessage.value = appString(com.amesingularity.snipjpeg.R.string.error_too_small)
+                        return@launch
+                    }
+                    // 巨大画像：切り抜き必要メモリの推定値が端末予算を超える場合、
+                    // 遷移を保留して確認ダイアログを出し、続行か中止かをユーザーに選ばせる
+                    val budgetMB = withContext(Dispatchers.IO) { memoryBudgetMB() }
+                    ensureActive()
+                    if (info[7].toLong() > budgetMB) {
+                        Log.w(TAG, "large image needs confirmation: $copied ${info[0]}x${info[1]} ~${info[7]}MB")
+                        _confirmLoad.value = LargeImageWarning(copied, info[0], info[1], info[7])
+                        handedOff = true
+                        return@launch
+                    }
+                    Log.i(TAG, "source ready: $copied info=${info.joinToString()}")
+                    _imageReady.send(copied)
                     handedOff = true
-                    return@launch
+                } finally {
+                    // エディタへ引き継がなかったコピーは失敗・キャンセル時に残留させない
+                    if (!handedOff) copiedPath?.let { deleteCached(it) }
                 }
-                Log.i(TAG, "source ready: $copied info=${info.joinToString()}")
-                _imageReady.send(copied)
-                handedOff = true
             } finally {
-                // エディタへ引き継がなかったコピーは失敗・キャンセル時に残留させない
-                if (!handedOff) copiedPath?.let { deleteCached(it) }
+                // 最新の選択処理が完了・警告表示・失敗・キャンセルのいずれで終わっても表示を戻す
+                if (seq == pickSeq) _isProcessing.value = false
             }
         }
     }

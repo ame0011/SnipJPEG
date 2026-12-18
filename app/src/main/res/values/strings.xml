@@ -7,6 +7,7 @@
     <string name="version_format">バージョン %1$s</string>
     <string name="back">戻る</string>
     <string name="select_image_to_start">画像を選択して開始</string>
+    <string name="processing_image">画像を読み込んでいます…</string>
     <string name="select_image">画像を選択</string>
     <string name="apply_crop">切り抜きプレビュー</string>
     <string name="undo">元に戻す</string>
