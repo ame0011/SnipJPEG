@@ -213,28 +213,36 @@ static uint32_t rd32(const unsigned char *p, int little) {
                : (uint32_t)((p[0] << 24) | (p[1] << 16) | (p[2] << 8) | p[3]);
 }
 
+/** EXIF orientation を 1..8 に正規化する（範囲外・不正値は 1 = 正立扱い）。 */
+static int sanitize_orientation(uint32_t v) {
+    return (v >= 1 && v <= 8) ? (int)v : 1;
+}
+
 /** APP1 Exif ペイロード（先頭に "Exif\0\0"）から Orientation を読む。既定 1。 */
 static int parse_orientation(const unsigned char *exif, size_t len) {
-    if (len < 6 + 8) return 1;
+    if (exif == NULL || len < 6 + 8) return 1;
     /* "Exif\0\0" を飛ばした先が TIFF ヘッダ（バイトオーダー在此） */
     const unsigned char *tiff = exif + 6;
+    const size_t tlen = len - 6;
     int little;
     if (tiff[0] == 'I' && tiff[1] == 'I') little = 1;
     else if (tiff[0] == 'M' && tiff[1] == 'M') little = 0;
     else return 1;
 
-    const size_t tlen = len - 6;
     if (rd16(tiff + 2, little) != 42) return 1;
     const uint32_t ifd0 = rd32(tiff + 4, little);
-    if (ifd0 + 2 > tlen) return 1;
+    /* オフセットは size_t で扱い、ポインタを生成する前に範囲を検証する
+     * （32bit での uint32 加算ラップによる範囲外読み出し防止）。 */
+    if ((size_t)ifd0 > tlen || tlen - (size_t)ifd0 < 2) return 1;
     const uint16_t count = rd16(tiff + ifd0, little);
     for (uint16_t i = 0; i < count; i++) {
-        const unsigned char *e = tiff + ifd0 + 2 + (uint32_t)i * 12;
-        if (e + 12 > tiff + tlen) break;
+        const size_t entry_off = (size_t)ifd0 + 2 + (size_t)i * 12;
+        if (entry_off > tlen || tlen - entry_off < 12) break;
+        const unsigned char *e = tiff + entry_off;
         if (rd16(e, little) == 0x0112) {
             const uint16_t type = rd16(e + 2, little);
-            if (type == 3) return rd16(e + 8, little);
-            if (type == 4) return (int)rd32(e + 8, little);
+            if (type == 3) return sanitize_orientation(rd16(e + 8, little));
+            if (type == 4) return sanitize_orientation(rd32(e + 8, little));
             return 1;
         }
     }
