@@ -144,22 +144,37 @@ class CropEditorViewModel(app: Application) : AndroidViewModel(app) {
     }
 }
 
+/** 値を最も近い iMCU 境界（mcu の倍数）へ丸める。 */
+private fun alignNearest(v: Int, mcu: Int): Int =
+    Math.floorDiv(v + mcu / 2, mcu) * mcu
+
 /**
  * 指定矩形を iMCU 境界にスナップし、画像内へクランプする（最低 1 iMCU）。
- * ドラッグ中の生矩形 → 確定矩形の純粋変換。
+ * ドラッグ中の生矩形 → 確定矩形の純粋変換（冪等）。
+ *
+ * - 左上は iMCU 境界へ丸め、iMCU 整列を保ったまま画像内へクランプする
+ *   （transupp のクロップ開始点は iMCU 整列が必須）。
+ * - 右・下も iMCU 境界へ丸めるが、画像端（src.width / height）を上限に
+ *   クランプして端数の iMCU 帯まで選択できるようにする。
+ *   端数帯を許容しても左上が整列していれば transupp は出力サイズを
+ *   そのまま採用するため、表示矩形と出力画像が一致する。
  */
 internal fun snapAndClamp(src: SourceImage, r: Rect): Rect {
     val mw = src.imcuW
     val mh = src.imcuH
-    var l = Math.floorDiv(r.left, mw) * mw
-    var t = Math.floorDiv(r.top, mh) * mh
-    var rr = Math.floorDiv(r.right, mw) * mw
-    var b = Math.floorDiv(r.bottom, mh) * mh
+    var l = alignNearest(r.left, mw)
+    var t = alignNearest(r.top, mh)
+    var rr = alignNearest(r.right, mw)
+    var b = alignNearest(r.bottom, mh)
     // 最低 1 iMCU
     if (rr - l < mw) rr = l + mw
     if (b - t < mh) b = t + mh
-    l = l.coerceIn(0, src.width - mw)
-    t = t.coerceIn(0, src.height - mh)
+    // 左上は iMCU 整列を保ったまま画像内へクランプ（画像は 1 iMCU 以上を保証）
+    val maxL = Math.floorDiv(src.width - mw, mw) * mw
+    val maxT = Math.floorDiv(src.height - mh, mh) * mh
+    l = l.coerceIn(0, maxL)
+    t = t.coerceIn(0, maxT)
+    // 右・下は画像端まで許容（端数 iMCU 帯）し、最低 1 iMCU を保証
     rr = rr.coerceIn(l + mw, src.width)
     b = b.coerceIn(t + mh, src.height)
     return Rect(l, t, rr, b)

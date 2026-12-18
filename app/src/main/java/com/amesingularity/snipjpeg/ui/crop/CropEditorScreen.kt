@@ -127,9 +127,11 @@ fun CropEditorRoute(
     var crop by rememberSaveable { mutableStateOf<Rect?>(null) }
 
     SourceImageContent(sourcePath = sourcePath, onBack = onBack) { source ->
-        // 初回読み込み時は全範囲を既定の切り抜き矩形にする。
+        // 初回読み込み時はスナップ済みの全範囲矩形を既定の切り抜き矩形にする。
         LaunchedEffect(source) {
-            if (crop == null) crop = Rect(0, 0, source.width, source.height)
+            if (crop == null) {
+                crop = snapAndClamp(source, Rect(0, 0, source.width, source.height))
+            }
         }
         val c = crop
         if (c != null) {
