@@ -521,6 +521,8 @@ static int do_crop(const char *src, const char *dst, int x, int y, int w, int h)
     jpeg_copy_critical_parameters(&srcinfo, &dstinfo);
     /* always emit progressive JPEG (coefficients untouched: lossless) */
     jpeg_simple_progression(&dstinfo);
+    /* Huffman テーブルを最適化して再生成する（DCT 係数は変更しない） */
+    dstinfo.optimize_coding = TRUE;
     dst_coefs = jtransform_adjust_parameters(&srcinfo, &dstinfo, src_coefs, &xopt);
 
     /* EXIF の寸法を実際の出力サイズへ更新し、切り抜き前のサムネイルを除去する */
