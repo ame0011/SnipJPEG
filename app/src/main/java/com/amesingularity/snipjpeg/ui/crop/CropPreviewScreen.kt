@@ -233,10 +233,15 @@ fun CropPreviewScreen(
 
                 // プレビューサイズまでのダウンサンプルをデコードに依頼する
                 // （rememberAsyncImagePainter は既定で原寸ロードになるため）。
+                // crop が小さいほど scale が大きくなるため、要求サイズは原寸を上限に
+                // クランプする（数十万 px を要求しても Coil はフル解像度でデコードし、
+                // メモリを圧迫するだけで意味がない）。
+                val reqW = (dispW * scale).coerceIn(1f, dispW.toFloat()).roundToInt()
+                val reqH = (dispH * scale).coerceIn(1f, dispH.toFloat()).roundToInt()
                 val painter = rememberAsyncImagePainter(
                     ImageRequest.Builder(context)
                         .data(File(source.path))
-                        .size((dispW * scale).roundToInt(), (dispH * scale).roundToInt())
+                        .size(reqW, reqH)
                         .build(),
                 )
 
