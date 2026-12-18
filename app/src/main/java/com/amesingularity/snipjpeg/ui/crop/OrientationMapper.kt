@@ -15,17 +15,31 @@ object OrientationMapper {
 
     /** ソースピクセル矩形 → 表示空間矩形。 */
     fun toDisplay(r: Rect, orientation: Int, srcW: Int, srcH: Int): Rect {
+        val c = toDisplayCoords(r.left, r.top, r.right, r.bottom, orientation, srcW, srcH)
+        return Rect(c[0], c[1], c[2], c[3])
+    }
+
+    /** ソース矩形座標 (left, top, right, bottom) → 表示空間座標 [left, top, right, bottom]。 */
+    internal fun toDisplayCoords(
+        left: Int,
+        top: Int,
+        right: Int,
+        bottom: Int,
+        orientation: Int,
+        srcW: Int,
+        srcH: Int,
+    ): IntArray {
         val w = srcW
         val h = srcH
         return when (orientation) {
-            2 -> Rect(w - r.right, r.top, w - r.left, r.bottom)
-            3 -> Rect(w - r.right, h - r.bottom, w - r.left, h - r.top)
-            4 -> Rect(r.left, h - r.bottom, r.right, h - r.top)
-            5 -> Rect(r.top, r.left, r.bottom, r.right)
-            6 -> Rect(h - r.bottom, r.left, h - r.top, r.right)
-            7 -> Rect(h - r.bottom, w - r.right, h - r.top, w - r.left)
-            8 -> Rect(r.top, w - r.right, r.bottom, w - r.left)
-            else -> Rect(r) // 1 / fallback
+            2 -> intArrayOf(w - right, top, w - left, bottom)
+            3 -> intArrayOf(w - right, h - bottom, w - left, h - top)
+            4 -> intArrayOf(left, h - bottom, right, h - top)
+            5 -> intArrayOf(top, left, bottom, right)
+            6 -> intArrayOf(h - bottom, left, h - top, right)
+            7 -> intArrayOf(h - bottom, w - right, h - top, w - left)
+            8 -> intArrayOf(top, w - right, bottom, w - left)
+            else -> intArrayOf(left, top, right, bottom) // 1 / fallback
         }
     }
 

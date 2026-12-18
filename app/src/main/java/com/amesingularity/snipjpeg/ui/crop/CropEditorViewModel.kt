@@ -243,12 +243,24 @@ private fun alignNearest(v: Int, mcu: Int): Int =
  *   そのまま採用するため、表示矩形と出力画像が一致する。
  */
 internal fun snapAndClamp(src: SourceImage, r: Rect): Rect {
+    val c = snapAndClampCoords(src, r.left, r.top, r.right, r.bottom)
+    return Rect(c[0], c[1], c[2], c[3])
+}
+
+/** [snapAndClamp] の純粋計算部。座標 (left, top, right, bottom) → [left, top, right, bottom]。 */
+internal fun snapAndClampCoords(
+    src: SourceImage,
+    left: Int,
+    top: Int,
+    right: Int,
+    bottom: Int,
+): IntArray {
     val mw = src.imcuW
     val mh = src.imcuH
-    var l = alignNearest(r.left, mw)
-    var t = alignNearest(r.top, mh)
-    var rr = alignNearest(r.right, mw)
-    var b = alignNearest(r.bottom, mh)
+    var l = alignNearest(left, mw)
+    var t = alignNearest(top, mh)
+    var rr = alignNearest(right, mw)
+    var b = alignNearest(bottom, mh)
     // 最低 1 iMCU
     if (rr - l < mw) rr = l + mw
     if (b - t < mh) b = t + mh
@@ -260,5 +272,5 @@ internal fun snapAndClamp(src: SourceImage, r: Rect): Rect {
     // 右・下は画像端まで許容（端数 iMCU 帯）し、最低 1 iMCU を保証
     rr = rr.coerceIn(l + mw, src.width)
     b = b.coerceIn(t + mh, src.height)
-    return Rect(l, t, rr, b)
+    return intArrayOf(l, t, rr, b)
 }

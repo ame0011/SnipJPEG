@@ -62,10 +62,16 @@ import kotlin.math.roundToInt
 
 /** ナビゲーション引数 "left,top,right,bottom" 形式の crop 矩形を解釈する。不正形式時は null。 */
 internal fun parseCropRect(raw: String?): Rect? {
+    val c = parseRectCoords(raw) ?: return null
+    return Rect(c[0], c[1], c[2], c[3])
+}
+
+/** 矩形座標文字列を [left, top, right, bottom] へ解釈する。不正形式時は null。 */
+internal fun parseRectCoords(raw: String?): IntArray? {
     val parts = raw?.split(',') ?: return null
     if (parts.size != 4) return null
     val values = parts.map { it.toIntOrNull() ?: return null }
-    return Rect(values[0], values[1], values[2], values[3])
+    return intArrayOf(values[0], values[1], values[2], values[3])
 }
 
 /**
