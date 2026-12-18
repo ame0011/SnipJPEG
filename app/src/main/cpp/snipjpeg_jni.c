@@ -426,16 +426,21 @@ static int do_read_info(const char *path, int result[8]) {
     /* 係数展開メモリ推定（MB）：ロスレス切り抜きはソース全体を DCT 係数として読み込む。
      * 総サンプル数 = MCU 列数 × MCU 行数 × MCU あたりサンプル数、1 サンプルは sizeof(JCOEF)。
      * Kotlin 側で端末メモリ予算との比較に使う（正確な値ではないが支配項を覆える）。
+     * グレースケールは iMCU 算出・transupp と同様に 1x1 サンプリングとして扱う。
      * 32bit ABI では long が 32bit のため int64_t を使う（巨大画像でのオーバーフロー防止）。 */
     {
-        int64_t mcuW = (int64_t)cinfo.max_h_samp_factor * DCTSIZE;
-        int64_t mcuH = (int64_t)cinfo.max_v_samp_factor * DCTSIZE;
+        int64_t mcuW = (int64_t)hs * DCTSIZE;
+        int64_t mcuH = (int64_t)vs * DCTSIZE;
         int64_t mcuCols = ((int64_t)cinfo.image_width + mcuW - 1) / mcuW;
         int64_t mcuRows = ((int64_t)cinfo.image_height + mcuH - 1) / mcuH;
         int64_t samplesPerMcu = 0;
-        for (int i = 0; i < cinfo.num_components; i++) {
-            samplesPerMcu += (int64_t)cinfo.comp_info[i].h_samp_factor
-                            * cinfo.comp_info[i].v_samp_factor * DCTSIZE2;
+        if (cinfo.num_components == 1) {
+            samplesPerMcu = (int64_t)DCTSIZE2;
+        } else {
+            for (int i = 0; i < cinfo.num_components; i++) {
+                samplesPerMcu += (int64_t)cinfo.comp_info[i].h_samp_factor
+                                * cinfo.comp_info[i].v_samp_factor * DCTSIZE2;
+            }
         }
         int64_t estBytes = mcuCols * mcuRows * samplesPerMcu * (int64_t)sizeof(JCOEF);
         result[7] = (int)(estBytes >> 20);
