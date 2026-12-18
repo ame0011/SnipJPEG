@@ -20,6 +20,10 @@ description = "リリースAPKをビルド (minify有効)"
 run = "gradlew.bat testDebugUnitTest"
 description = "ユニットテストを実行"
 
+[tasks.connectedTest]
+run = "gradlew.bat connectedDebugAndroidTest"
+description = "実機/エミュレータで計装テストを実行"
+
 [tasks.lint]
 run = "gradlew.bat lintDebug"
 description = "Lintを実行"
