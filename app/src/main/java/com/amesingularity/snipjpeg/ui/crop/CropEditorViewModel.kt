@@ -52,11 +52,15 @@ class CropEditorViewModel(app: Application) : AndroidViewModel(app) {
 
     /** キャッシュ内ファイルからヘッダ信息を読み、エディタ表示可能な状態にする。 */
     fun load(sourcePath: String) {
+        // 成功済み・読み込み中の同一パスは再実行しない
         if (loadedPath == sourcePath) return
         loadedPath = sourcePath
+        _uiState.value = UiState.Loading
         viewModelScope.launch {
             val info = withContext(Dispatchers.IO) { NativeBridge.readInfo(sourcePath) }
             if (info == null) {
+                // 失敗時は同じパスでの再試行を許可する（Error のまま固定しない）
+                loadedPath = null
                 Log.e(TAG, "readInfo failed for $sourcePath")
                 _uiState.value = UiState.Error(
                     appString(com.amesingularity.snipjpeg.R.string.error_open),
