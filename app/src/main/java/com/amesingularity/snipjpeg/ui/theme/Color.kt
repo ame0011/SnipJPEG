@@ -12,6 +12,3 @@ val PrimaryDark = Color(0xFF4DB6AC)         // Teal 200
 val OnPrimaryDark = Color(0xFF003731)       // Teal 900
 val PrimaryContainerDark = Color(0xFF004D40) // Teal 800
 val OnPrimaryContainerDark = Color(0xFFB2DFDB)
-
-// 警告色：巨大画像読み込み確認ダイアログの「それでも読み込む」黄色字用
-val WarningAmber = Color(0xFFFFB300)        // Amber

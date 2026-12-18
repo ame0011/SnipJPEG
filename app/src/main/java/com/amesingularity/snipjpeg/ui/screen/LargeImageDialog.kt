@@ -6,6 +6,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.spring
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -23,7 +24,6 @@ import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.OnBackInvokedDefaultInput
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import com.amesingularity.snipjpeg.R
-import com.amesingularity.snipjpeg.ui.theme.WarningAmber
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -37,7 +37,7 @@ import kotlinx.coroutines.CancellationException
  * 受け取り、カードが scale + fade で追従する。完了時は dismiss、
  * ドラッグ中にキャンセルされたら弾性で元へ戻す。
  *
- * API 33 未満ではブリッジ不做で、組み込みの back コールバックが即 dismiss する
+ * API 33 未満ではブリッジを行わず、組み込みの back コールバックが即 dismiss する
  * （従来動作）。
  */
 @Composable
@@ -76,7 +76,10 @@ fun LargeImageDialog(
         },
         confirmButton = {
             TextButton(onClick = onConfirm) {
-                Text(text = stringResource(R.string.dialog_load_anyway), color = WarningAmber)
+                Text(
+                    text = stringResource(R.string.dialog_load_anyway),
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
         },
         dismissButton = {
