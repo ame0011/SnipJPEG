@@ -26,6 +26,9 @@ val keystoreProperties = Properties().apply {
 android {
     namespace = "com.amesingularity.snipjpeg"
 
+    // AGP 更新でデフォルト NDK が変わっても同じツールチェーンで再現できるよう固定する
+    ndkVersion = "28.2.13676358"
+
     // インストール済み最新のプラットフォーム (android-37.1) を使用
     compileSdk {
         version = release(37) {
