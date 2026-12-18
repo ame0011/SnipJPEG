@@ -176,14 +176,14 @@ fun CropEditorScreen(
     fun undo() {
         val prev = undoStack.lastOrNull() ?: return
         undoStack = undoStack.dropLast(1)
-        redoStack = redoStack + crop
+        redoStack = (redoStack + crop).takeLast(MAX_HISTORY)
         onCropChanged(prev)
     }
 
     fun redo() {
         val next = redoStack.lastOrNull() ?: return
         redoStack = redoStack.dropLast(1)
-        undoStack = undoStack + crop
+        undoStack = (undoStack + crop).takeLast(MAX_HISTORY)
         onCropChanged(next)
     }
 
@@ -330,7 +330,7 @@ fun CropEditorScreen(
                             // ドラッグ終了時: 矩形が変わっていれば開始時矩形を
                             // 元に戻すスタックへ積み、やり直しスタックをクリアする。
                             if (before != crop) {
-                                undoStack = undoStack + before
+                                undoStack = (undoStack + before).takeLast(MAX_HISTORY)
                                 redoStack = emptyList()
                             }
                         },
@@ -468,3 +468,6 @@ private fun CropGestureLayer(
         },
     )
 }
+
+/** 元に戻す／やり直す履歴の最大保持数（ドラッグごとに無制限に増えるのを防ぐ）。 */
+private const val MAX_HISTORY = 50
