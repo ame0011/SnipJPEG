@@ -5,7 +5,9 @@ import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -64,6 +66,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -785,9 +788,15 @@ private fun SettingsSwitchRow(
     }
 }
 
+// アスペクト比ボタンの角半径（dp）：静止時 16dp、タップ時は一瞬だけ 4dp まで
+// 角ばらせてから静止半径へスプリングで戻す（MD3 Expressive 風のタップ反応）。
+private const val AspectRestCornerRadiusDp = 16f
+private const val AspectTapCornerRadiusDp = 4f
+
 /**
  * アスペクト比選択ボタン：正方形的大きさ＋中央にアイコン＋その下にラベル。
- * 選択時は secondaryContainer でハイライト（プレースホルダー：状態の更新のみ）。
+ * タップ時は角が一瞬角ばって静止半径へスプリングで戻り、選択状態は配色の滑らかな
+ * 遷移で表現する（プレースホルダー：状態の更新のみ）。
  */
 @Composable
 private fun AspectOptionButton(
@@ -796,21 +805,52 @@ private fun AspectOptionButton(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
+    // タップ トリップ: tap ごとにインクリメント。LaunchedEffect はキー変化で再起動
+    // され、前のバネ戻しコルーチンは自動キャンセルされる（連打でも安全）。
+    var popTrigger by remember { mutableIntStateOf(0) }
+    // 角半径（dp）。初期値＝静止半径。
+    val cornerRadius = remember { Animatable(AspectRestCornerRadiusDp) }
+    LaunchedEffect(popTrigger) {
+        if (popTrigger == 0) return@LaunchedEffect
+        // 一瞬角ばらせる → 静止半径へオーバーシュート付きスプリングで戻す。
+        // stiffness を MediumLow に下げてデフォルトの約2倍の長さに ゆったりさせる。
+        cornerRadius.snapTo(AspectTapCornerRadiusDp)
+        cornerRadius.animateTo(
+            AspectRestCornerRadiusDp,
+            spring(
+                dampingRatio = Spring.DampingRatioLowBouncy,
+                stiffness = Spring.StiffnessLow,
+            ),
+        )
+    }
+    val containerColor by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainer
+        },
+        animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy),
+        label = "aspect container color",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.onSecondaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy),
+        label = "aspect content color",
+    )
     FilledTonalButton(
-        onClick = onClick,
+        onClick = {
+            popTrigger++
+            onClick()
+        },
         modifier = Modifier.size(80.dp),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(cornerRadius.value.dp),
         colors = ButtonDefaults.filledTonalButtonColors(
-            containerColor = if (selected) {
-                MaterialTheme.colorScheme.secondaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainer
-            },
-            contentColor = if (selected) {
-                MaterialTheme.colorScheme.onSecondaryContainer
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
+            containerColor = containerColor,
+            contentColor = contentColor,
         ),
         contentPadding = PaddingValues(0.dp),
     ) {
