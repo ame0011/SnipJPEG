@@ -3,6 +3,9 @@ package com.amesingularity.snipjpeg.ui.crop
 import android.graphics.Rect
 import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -68,6 +71,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -83,6 +87,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
@@ -91,6 +96,7 @@ import java.io.File
 import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /**
@@ -200,6 +206,39 @@ fun CropEditorScreen(
     val sheetState = rememberBottomSheetScaffoldState()
     val scope = rememberCoroutineScope()
 
+    // predictive back:シート内容は戻るジェスチャー追従で下滑せ＋fade する
+    val sheetSlide = remember { Animatable(0f) }
+    val sheetAlpha = remember { Animatable(1f) }
+    // 下滑せ距離（px）:シート内容の実測高さと peek 高さの差
+    var sheetContentHeight by remember { mutableStateOf(0) }
+    val slideTravelPx =
+        (sheetContentHeight - with(density) { SheetPeekHeight.toPx() })
+            .toFloat().coerceAtLeast(0f)
+
+    // シート展開時は戻る操作を横取りしてシートを畳む（遷移元へは戻らない）。
+    // peek 時は無効なので従来どおり NavHost が pop する。
+    PredictiveBackHandler(
+        enabled = sheetState.bottomSheetState.currentValue == SheetValue.Expanded,
+    ) { progress ->
+        try {
+            progress.collect { event ->
+                val p = event.progress
+                sheetSlide.snapTo(lerp(0f, slideTravelPx, p))
+                sheetAlpha.snapTo(lerp(1f, SheetRestAlpha, p))
+            }
+            // 戻るジェスチャー／ボタン完了 → 原状復元してからシートを畳む
+            scope.launch {
+                sheetSlide.animateTo(0f, spring())
+                sheetAlpha.animateTo(1f, spring())
+            }
+            sheetState.bottomSheetState.partialExpand()
+        } catch (_: CancellationException) {
+            // ジェスチャー途中キャンセル → 弾性で元へ戻す
+            sheetSlide.animateTo(0f, spring())
+            sheetAlpha.animateTo(1f, spring())
+        }
+    }
+
     // 元に戻す／やり直しの履歴。Rect は Parcelable なので listSaver で復元可能。
     val rectListSaver = listSaver<List<Rect>, Rect>(
         save = { it },
@@ -306,7 +345,15 @@ fun CropEditorScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
+                    .graphicsLayer {
+                        translationY = sheetSlide.value
+                        alpha = sheetAlpha.value
+                    }
+                    .padding(horizontal = 16.dp)
+                    .onGloballyPositioned { coords ->
+                        val h = coords.size.height
+                        if (sheetContentHeight != h) sheetContentHeight = h
+                    },
             ) {
                 // 下部バー：寸法・元に戻す／やり直し・切り抜きボタン（peek 状態でも見える）
                 Column(
@@ -581,6 +628,9 @@ private const val MAX_HISTORY = 50
  * peek 状態では下部バーだけが見え、プルアップで設定セクションが現れる。
  */
 private val SheetPeekHeight = 104.dp
+
+// 戻るジェスチャー全進捗時のシート内容の alpha（predictive back 追従用）
+private const val SheetRestAlpha = 0.5f
 
 /**
  * 設定セクション（プレースホルダー）：アスペクト比ボタン（カスタム時は縦横入力欄）とスイッチ行。
