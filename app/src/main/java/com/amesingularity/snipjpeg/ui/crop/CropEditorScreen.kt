@@ -557,12 +557,6 @@ private fun CropSettingsPanel() {
             .verticalScroll(rememberScrollState())
             .padding(vertical = 8.dp),
     ) {
-        Text(
-            text = stringResource(R.string.settings_title),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(8.dp))
         // アスペクト比見出し（大きめの字・中央寄せ）
         Text(
             text = stringResource(R.string.settings_aspect_ratio),
@@ -571,7 +565,7 @@ private fun CropSettingsPanel() {
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(12.dp))
         // アスペクト比選択（正方形ボタン：中央アイコン＋下にラベル）
         Row(
             modifier = Modifier.fillMaxWidth(),
