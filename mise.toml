@@ -31,3 +31,7 @@ description = "Lintを実行"
 [tasks.clean]
 run = "gradlew.bat clean"
 description = "ビルド成果物をクリーン"
+
+[tasks.hooks]
+run = "git config core.hooksPath .githooks"
+description = "gitフックをインストール (初回のみ)"
