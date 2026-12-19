@@ -233,7 +233,7 @@ fun CropPreviewScreen(
                 // プレビューモード：切り抜き範囲のみを領域にフィットして描画する。
                 val cropDispW = dispCrop.width().toFloat()
                 val cropDispH = dispCrop.height().toFloat()
-                val scale = min(areaW / cropDispW, areaH / cropDispH) // px per display unit
+                val scale = min(areaW / cropDispW, areaH / cropDispH) // 表示単位あたりの画面px
                 val boxWdp = with(density) { (cropDispW * scale).toDp() }
                 val boxHdp = with(density) { (cropDispH * scale).toDp() }
 

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -77,6 +78,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -394,7 +396,7 @@ fun CropEditorScreen(
                 }
 
                 // フル画像＋切り抜き枠オーバーレイ＋ドラッグジェスチャ。
-                val scale = min(areaW / dispW, areaH / dispH) // px per display unit
+                val scale = min(areaW / dispW, areaH / dispH) // 表示単位あたりの画面px
                 val imgWdp = with(density) { (dispW * scale).toDp() }
                 val imgHdp = with(density) { (dispH * scale).toDp() }
                 // DrawScope（非 composable）から参照する色はここで解決する
@@ -673,7 +675,7 @@ private fun CropSettingsPanel() {
     }
 }
 
-/** 設定行：ラベル＋スイッチ（プレースホルダー：状態の更新のみ）。 */
+/** 設定行：ラベル＋スイッチ（行全体をタップするとトグル。プレースホルダー：状態の更新のみ）。 */
 @Composable
 private fun SettingsSwitchRow(
     label: String,
@@ -683,6 +685,11 @@ private fun SettingsSwitchRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .toggleable(
+                value = checked,
+                role = Role.Switch,
+                onValueChange = onCheckedChange,
+            )
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
