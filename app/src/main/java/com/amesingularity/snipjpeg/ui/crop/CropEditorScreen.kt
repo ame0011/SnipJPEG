@@ -62,8 +62,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -77,6 +79,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -358,13 +361,20 @@ fun CropEditorScreen(
             }
         },
     ) { padding ->
+        // 市松模様（透明背景表現）の塗色。DrawScope から参照するためここで解決する
+        val checkerColor = MaterialTheme.colorScheme.surfaceContainerHigh
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(horizontal = 16.dp),
+                .checkerboardBackground(cellSize = 12.dp, color = checkerColor),
         ) {
-            BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+            ) {
                 val areaW = constraints.maxWidth.toFloat()
                 val areaH = constraints.maxHeight.toFloat()
 
@@ -533,6 +543,32 @@ private fun CropGestureLayer(
             )
         },
     )
+}
+
+/**
+ * 領域全面に市松模様（透明背景の表現）を描く。地は素のまま（コンテナ色が透ける）で、
+ * 交互のマスだけ [color] で塗る。セルサイズは [cellSize]。
+ */
+private fun Modifier.checkerboardBackground(
+    cellSize: Dp,
+    color: Color,
+): Modifier = drawBehind {
+    val cell = cellSize.toPx()
+    var row = 0
+    var y = 0f
+    while (y < size.height) {
+        var col = 0
+        var x = 0f
+        while (x < size.width) {
+            if ((row + col) % 2 == 1) {
+                drawRect(color, Offset(x, y), Size(cell, cell))
+            }
+            x += cell
+            col++
+        }
+        y += cell
+        row++
+    }
 }
 
 /** 元に戻す／やり直す履歴の最大保持数（ドラッグごとに無制限に増えるのを防ぐ）。 */
