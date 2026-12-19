@@ -4,8 +4,15 @@ import android.graphics.Rect
 import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -633,7 +640,8 @@ private val SheetPeekHeight = 104.dp
 private const val SheetRestAlpha = 0.5f
 
 /**
- * 設定セクション（プレースホルダー）：アスペクト比ボタン（カスタム時は縦横入力欄）とスイッチ行。
+ * 設定セクション（プレースホルダー）：アスペクト比ボタン（カスタム選択時は縦横入力欄が
+ * スライドイン／スライドアウト）とスイッチ行。
  * すべて選択状態を保持するだけで切り抜き結果には影響しない（未実装）。
  * TODO: 各設定を実際の動作（比率拘束・グリッド描画・スナップ切替・EXIF 保持）へ接続する。
  */
@@ -686,8 +694,16 @@ private fun CropSettingsPanel() {
                 onClick = { aspectIndex = 2 },
             )
         }
-        // カスタム選択時のみ：縦横の数値入力欄（プレースホルダー）
-        if (aspectIndex == 2) {
+        // カスタム選択時のみ：縦横の数値入力欄（上端からスライドイン＋縦展開で出現／退出時は逆）
+        AnimatedVisibility(
+            visible = aspectIndex == 2,
+            enter = slideInVertically { -it } +
+                expandVertically(expandFrom = Alignment.Top) +
+                fadeIn(),
+            exit = slideOutVertically { -it } +
+                shrinkVertically(shrinkTowards = Alignment.Top) +
+                fadeOut(),
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
