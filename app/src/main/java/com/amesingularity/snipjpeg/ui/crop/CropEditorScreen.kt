@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Redo
@@ -40,6 +41,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -73,6 +75,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -542,13 +545,16 @@ private const val MAX_HISTORY = 50
 private val SheetPeekHeight = 104.dp
 
 /**
- * 設定セクション（プレースホルダー）：アスペクト比ボタンとスイッチ行。
+ * 設定セクション（プレースホルダー）：アスペクト比ボタン（カスタム時は縦横入力欄）とスイッチ行。
  * すべて選択状態を保持するだけで切り抜き結果には影響しない（未実装）。
  * TODO: 各設定を実際の動作（比率拘束・グリッド描画・スナップ切替・EXIF 保持）へ接続する。
  */
 @Composable
 private fun CropSettingsPanel() {
     var aspectIndex by rememberSaveable { mutableStateOf(0) }
+    // カスタム時の縦横入力値（プレースホルダー：保持のみ）
+    var customHeight by rememberSaveable { mutableStateOf("") }
+    var customWidth by rememberSaveable { mutableStateOf("") }
     var gridOverlay by rememberSaveable { mutableStateOf(false) }
     var imcuSnap by rememberSaveable { mutableStateOf(true) }
     var keepExif by rememberSaveable { mutableStateOf(true) }
@@ -591,6 +597,32 @@ private fun CropSettingsPanel() {
                 selected = aspectIndex == 2,
                 onClick = { aspectIndex = 2 },
             )
+        }
+        // カスタム選択時のみ：縦横の数値入力欄（プレースホルダー）
+        if (aspectIndex == 2) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                OutlinedTextField(
+                    value = customHeight,
+                    onValueChange = { customHeight = it },
+                    label = { Text(stringResource(R.string.aspect_vertical_label)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedTextField(
+                    value = customWidth,
+                    onValueChange = { customWidth = it },
+                    label = { Text(stringResource(R.string.aspect_horizontal_label)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
         Spacer(Modifier.height(8.dp))
         SettingsSwitchRow(stringResource(R.string.settings_grid), gridOverlay) {
