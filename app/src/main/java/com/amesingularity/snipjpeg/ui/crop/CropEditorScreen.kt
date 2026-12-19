@@ -6,7 +6,6 @@ import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,12 +25,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Crop
+import androidx.compose.material.icons.filled.CropFree
+import androidx.compose.material.icons.filled.CropSquare
+import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.BottomSheetScaffold
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -67,6 +71,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -535,7 +540,7 @@ private const val MAX_HISTORY = 50
 private val SheetPeekHeight = 104.dp
 
 /**
- * 設定セクション（プレースホルダー）：アスペクト比チップとスイッチ行。
+ * 設定セクション（プレースホルダー）：アスペクト比ボタンとスイッチ行。
  * すべて選択状態を保持するだけで切り抜き結果には影響しない（未実装）。
  * TODO: 各設定を実際の動作（比率拘束・グリッド描画・スナップ切替・EXIF 保持）へ接続する。
  */
@@ -558,22 +563,38 @@ private fun CropSettingsPanel() {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(8.dp))
-        // アスペクト比チップ（横あふれは横スクロールで吸収）
+        // アスペクト比見出し（大きめの字・中央寄せ）
+        Text(
+            text = stringResource(R.string.settings_aspect_ratio),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(4.dp))
+        // アスペクト比選択（正方形ボタン：中央アイコン＋下にラベル）
         Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
         ) {
-            val aspectLabels = listOf(
-                R.string.aspect_free, R.string.aspect_1_1, R.string.aspect_3_4,
-                R.string.aspect_9_16, R.string.aspect_16_9,
+            AspectOptionButton(
+                icon = Icons.Filled.CropFree,
+                label = stringResource(R.string.aspect_free),
+                selected = aspectIndex == 0,
+                onClick = { aspectIndex = 0 },
             )
-            aspectLabels.forEachIndexed { index, labelRes ->
-                FilterChip(
-                    selected = aspectIndex == index,
-                    onClick = { aspectIndex = index },
-                    label = { Text(stringResource(labelRes)) },
-                )
-            }
+            AspectOptionButton(
+                icon = Icons.Filled.Photo,
+                label = stringResource(R.string.aspect_original),
+                selected = aspectIndex == 1,
+                onClick = { aspectIndex = 1 },
+            )
+            AspectOptionButton(
+                icon = Icons.Filled.CropSquare,
+                label = stringResource(R.string.aspect_custom),
+                selected = aspectIndex == 2,
+                onClick = { aspectIndex = 2 },
+            )
         }
         Spacer(Modifier.height(8.dp))
         SettingsSwitchRow(stringResource(R.string.settings_grid), gridOverlay) {
@@ -608,5 +629,42 @@ private fun SettingsSwitchRow(
             modifier = Modifier.weight(1f),
         )
         Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+/**
+ * アスペクト比選択ボタン：正方形的大きさ＋中央にアイコン＋その下にラベル。
+ * 選択時は secondaryContainer でハイライト（プレースホルダー：状態の更新のみ）。
+ */
+@Composable
+private fun AspectOptionButton(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    FilledTonalButton(
+        onClick = onClick,
+        modifier = Modifier.size(80.dp),
+        shape = RoundedCornerShape(16.dp),
+        colors = ButtonDefaults.filledTonalButtonColors(
+            containerColor = if (selected) {
+                MaterialTheme.colorScheme.secondaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainer
+            },
+            contentColor = if (selected) {
+                MaterialTheme.colorScheme.onSecondaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+        ),
+        contentPadding = PaddingValues(0.dp),
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(28.dp))
+            Spacer(Modifier.height(4.dp))
+            Text(text = label, style = MaterialTheme.typography.labelSmall)
+        }
     }
 }
