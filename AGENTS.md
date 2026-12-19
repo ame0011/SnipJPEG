@@ -5,6 +5,10 @@
 
 ## Gitフック
 
-`.githooks/pre-commit` がコミット時に lint (`lintDebug`) を実行する。
+- `.githooks/pre-commit`: コミット時に lint (`lintDebug`) を実行する
+- `.githooks/commit-msg`: コミットメッセージの形式 (Conventional Commits) を検証する
+- `.githooks/pre-push`: push 前にユニットテスト (`testDebugUnitTest`) を実行する
+
 clone 後、初回のみ `mise run hooks` で `core.hooksPath` を `.githooks` に設定すること。
-lint を回避してコミットするには `git commit --no-verify` を使う。
+回避するには `git commit --no-verify` / `git push --no-verify` を使う。
+

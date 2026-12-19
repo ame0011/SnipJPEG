@@ -1,0 +1,19 @@
+#!/bin/sh
+# push 前にユニットテストを実行する pre-push フック
+# 回避するには git push --no-verify を使う
+
+cd "$(git rev-parse --show-toplevel)" || exit 1
+
+# mise が入っていればピン留め JDK 経由の test タスクを、無ければ gradlew を直接使う
+if command -v mise >/dev/null 2>&1; then
+	mise run test
+else
+	./gradlew testDebugUnitTest
+fi
+
+if [ $? -ne 0 ]; then
+	echo ""
+	echo "ユニットテストに失敗したため push を中断しました。"
+	echo "回避する場合は git push --no-verify を使ってください。"
+	exit 1
+fi
