@@ -245,6 +245,8 @@ fun CropEditorScreen(
     BottomSheetScaffold(
         scaffoldState = sheetState,
         sheetPeekHeight = SheetPeekHeight,
+        // ドラッグハンドル（上部の横線）は表示しない。展開はプルアップ／設定アイコン
+        sheetDragHandle = null,
         sheetContainerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
@@ -527,10 +529,10 @@ private fun CropGestureLayer(
 private const val MAX_HISTORY = 50
 
 /**
- * ボトムシートの peek 高さ：ドラッグハンドル＋下部バー（≈128dp）のおおよそ。
+ * ボトムシートの peek 高さ：下部バー（寸法テキスト＋ボタン行＋余白）のおおよその高さ。
  * peek 状態では下部バーだけが見え、プルアップで設定セクションが現れる。
  */
-private val SheetPeekHeight = 136.dp
+private val SheetPeekHeight = 104.dp
 
 /**
  * 設定セクション（プレースホルダー）：アスペクト比チップとスイッチ行。
