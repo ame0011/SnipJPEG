@@ -25,4 +25,13 @@
     <string name="dialog_large_message">この画像は大きいです（%1$d×%2$d ピクセル）。\n切り抜き時に画像全体をメモリへ展開します（約 %3$d MB）。\nメモリ不足の端末ではアプリが強制終了する可能性があります。</string>
     <string name="dialog_load_anyway">それでも読み込む</string>
     <string name="dialog_cancel">やめておく</string>
+    <string name="settings_title">設定</string>
+    <string name="aspect_free">自由</string>
+    <string name="aspect_1_1">1:1</string>
+    <string name="aspect_3_4">3:4</string>
+    <string name="aspect_9_16">9:16</string>
+    <string name="aspect_16_9">16:9</string>
+    <string name="settings_grid">グリッド表示</string>
+    <string name="settings_imcu_snap">iMCU 境界スナップ</string>
+    <string name="settings_keep_exif">EXIF 保持</string>
 </resources>

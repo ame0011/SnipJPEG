@@ -6,6 +6,8 @@ import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -17,27 +19,36 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Crop
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.BottomSheetScaffold
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberBottomSheetScaffoldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -65,6 +76,7 @@ import java.io.File
 import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 /**
  * 切り抜き画面とプレビュー画面で共有するソース読み込みロジック：ローディングプレースホルダと
@@ -153,6 +165,10 @@ fun CropEditorRoute(
  * 枠をドラッグして調整（ドラッグ1ジェスチャ＝元に戻す／やり直しの1ステップ）し、
  * 右端の切り抜きボタンでプレビュー画面へ遷移する。crop 矩形の所有は呼び出し側
  * （[CropEditorRoute]）が担い、元に戻す／やり直しのスタックはここで所有する。
+ *
+ * 下部バー（寸法・元に戻す／やり直し・切り抜き）と設定セクションはボトムシートに
+ * 配置する。peek 状態では下部バーだけが見え、プルアップで設定（プレースホルダー）が現れる。
+ * トップバーの設定アイコンでも展開／折りたたみをトグルする。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -164,6 +180,10 @@ fun CropEditorScreen(
     onPreview: () -> Unit,
 ) {
     val density = LocalDensity.current
+
+    // ボトムシート状態:トップバーの設定アイコンから expand() で展開する
+    val sheetState = rememberBottomSheetScaffoldState()
+    val scope = rememberCoroutineScope()
 
     // 元に戻す／やり直しの履歴。Rect は Parcelable なので listSaver で復元可能。
     val rectListSaver = listSaver<List<Rect>, Rect>(
@@ -222,7 +242,10 @@ fun CropEditorScreen(
         }
     }
 
-    Scaffold(
+    BottomSheetScaffold(
+        scaffoldState = sheetState,
+        sheetPeekHeight = SheetPeekHeight,
+        sheetContainerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = { Text(text = stringResource(R.string.title_crop)) },
@@ -234,6 +257,26 @@ fun CropEditorScreen(
                         )
                     }
                 },
+                actions = {
+                    // 設定アイコン:下部シートを展開／peek へ折りたたむ（トグル）
+                    IconButton(
+                        onClick = {
+                            scope.launch {
+                                val sheet = sheetState.bottomSheetState
+                                if (sheet.currentValue == SheetValue.Expanded) {
+                                    sheet.partialExpand()
+                                } else {
+                                    sheet.expand()
+                                }
+                            }
+                        },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Settings,
+                            contentDescription = stringResource(R.string.settings_title),
+                        )
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
                     navigationIconContentColor = MaterialTheme.colorScheme.onBackground,
@@ -242,6 +285,66 @@ fun CropEditorScreen(
             )
         },
         containerColor = MaterialTheme.colorScheme.background,
+        sheetContent = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+            ) {
+                // 下部バー：寸法・元に戻す／やり直し・切り抜きボタン（peek 状態でも見える）
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 12.dp),
+                ) {
+                    Text(
+                        text = "${crop.width()} × ${crop.height()}",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(
+                            onClick = { undo() },
+                            enabled = undoStack.isNotEmpty(),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Undo,
+                                contentDescription = stringResource(R.string.undo),
+                            )
+                        }
+                        IconButton(
+                            onClick = { redo() },
+                            enabled = redoStack.isNotEmpty(),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Redo,
+                                contentDescription = stringResource(R.string.redo),
+                            )
+                        }
+                        Spacer(Modifier.weight(1f))
+                        Button(
+                            onClick = onPreview,
+                            modifier = Modifier.size(48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Crop,
+                                contentDescription = stringResource(R.string.apply_crop),
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider()
+                // プルアップで現れる設定セクション（プレースホルダー）
+                CropSettingsPanel()
+            }
+        },
     ) { padding ->
         Column(
             modifier = Modifier
@@ -338,55 +441,6 @@ fun CropEditorScreen(
                     )
                 }
             }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 12.dp),
-            ) {
-                Text(
-                    text = "${crop.width()} × ${crop.height()}",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(
-                        onClick = { undo() },
-                        enabled = undoStack.isNotEmpty(),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Undo,
-                            contentDescription = stringResource(R.string.undo),
-                        )
-                    }
-                    IconButton(
-                        onClick = { redo() },
-                        enabled = redoStack.isNotEmpty(),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Redo,
-                            contentDescription = stringResource(R.string.redo),
-                        )
-                    }
-                    Spacer(Modifier.weight(1f))
-                    Button(
-                        onClick = onPreview,
-                        modifier = Modifier.size(48.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Crop,
-                            contentDescription = stringResource(R.string.apply_crop),
-                        )
-                    }
-                }
-            }
         }
     }
 }
@@ -471,3 +525,86 @@ private fun CropGestureLayer(
 
 /** 元に戻す／やり直す履歴の最大保持数（ドラッグごとに無制限に増えるのを防ぐ）。 */
 private const val MAX_HISTORY = 50
+
+/**
+ * ボトムシートの peek 高さ：ドラッグハンドル＋下部バー（≈128dp）のおおよそ。
+ * peek 状態では下部バーだけが見え、プルアップで設定セクションが現れる。
+ */
+private val SheetPeekHeight = 136.dp
+
+/**
+ * 設定セクション（プレースホルダー）：アスペクト比チップとスイッチ行。
+ * すべて選択状態を保持するだけで切り抜き結果には影響しない（未実装）。
+ * TODO: 各設定を実際の動作（比率拘束・グリッド描画・スナップ切替・EXIF 保持）へ接続する。
+ */
+@Composable
+private fun CropSettingsPanel() {
+    var aspectIndex by rememberSaveable { mutableStateOf(0) }
+    var gridOverlay by rememberSaveable { mutableStateOf(false) }
+    var imcuSnap by rememberSaveable { mutableStateOf(true) }
+    var keepExif by rememberSaveable { mutableStateOf(true) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(vertical = 8.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.settings_title),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        // アスペクト比チップ（横あふれは横スクロールで吸収）
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val aspectLabels = listOf(
+                R.string.aspect_free, R.string.aspect_1_1, R.string.aspect_3_4,
+                R.string.aspect_9_16, R.string.aspect_16_9,
+            )
+            aspectLabels.forEachIndexed { index, labelRes ->
+                FilterChip(
+                    selected = aspectIndex == index,
+                    onClick = { aspectIndex = index },
+                    label = { Text(stringResource(labelRes)) },
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        SettingsSwitchRow(stringResource(R.string.settings_grid), gridOverlay) {
+            gridOverlay = it
+        }
+        SettingsSwitchRow(stringResource(R.string.settings_imcu_snap), imcuSnap) {
+            imcuSnap = it
+        }
+        SettingsSwitchRow(stringResource(R.string.settings_keep_exif), keepExif) {
+            keepExif = it
+        }
+    }
+}
+
+/** 設定行：ラベル＋スイッチ（プレースホルダー：状態の更新のみ）。 */
+@Composable
+private fun SettingsSwitchRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
