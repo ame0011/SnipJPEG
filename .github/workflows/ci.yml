@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# 同じブランチ/PRの新規プッシュが来たら、走り中の実行をキャンセルする
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ユニットテスト & Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # ユニットテストと lint は CMake/NDK を実行しないため、libjpeg-turbo submodule は展開しない
+      - uses: actions/checkout@v7
+      # mise.toml と整合する JDK をピンする（runner のツールキャッシュが利用される）
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      # gradle-version はデフォルトで wrapper。Gradle User Home をキャッシュし依存解決を高速化する
+      - uses: gradle/actions/setup-gradle@v6
+      - run: ./gradlew testDebugUnitTest lintDebug
