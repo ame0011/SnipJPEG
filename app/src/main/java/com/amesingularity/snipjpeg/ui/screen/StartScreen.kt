@@ -156,7 +156,6 @@ fun StartScreen(
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
                     .padding(bottom = 16.dp),
-                shape = RoundedCornerShape(16.dp),
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_add_photo),
@@ -189,7 +188,9 @@ private fun SelectionCard(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .clip(RoundedCornerShape(24.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            // トーナルサーフェスの階層を強調：カードは surfaceContainerHigh、
+            // 内側のアイコン背景は surfaceContainerHighest で一段ずつ上げる
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(24.dp),
     ) {
@@ -197,7 +198,7 @@ private fun SelectionCard(
             modifier = Modifier
                 .size(112.dp)
                 .background(
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
                     shape = SquircleShape(),
                 ),
             contentAlignment = Alignment.Center,

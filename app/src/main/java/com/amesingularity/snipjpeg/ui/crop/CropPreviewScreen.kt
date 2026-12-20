@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
@@ -286,7 +285,6 @@ fun CropPreviewScreen(
                     FilledTonalButton(
                         onClick = onSave,
                         enabled = !applying,
-                        shape = RoundedCornerShape(12.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                         modifier = Modifier.size(48.dp),
                     ) {
@@ -299,7 +297,6 @@ fun CropPreviewScreen(
                     FilledTonalButton(
                         onClick = onShare,
                         enabled = !applying,
-                        shape = RoundedCornerShape(12.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                         modifier = Modifier.size(48.dp),
                     ) {

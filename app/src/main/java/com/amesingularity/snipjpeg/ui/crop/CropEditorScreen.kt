@@ -405,7 +405,6 @@ fun CropEditorScreen(
                         Button(
                             onClick = onPreview,
                             modifier = Modifier.size(48.dp),
-                            shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                         ) {
                             Icon(
