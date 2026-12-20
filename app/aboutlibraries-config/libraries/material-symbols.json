@@ -1,0 +1,7 @@
+{
+  "uniqueId": "com.google.material-symbols",
+  "name": "Material Symbols",
+  "description": "Google のアイコンセット Material Symbols（Android 用ベクタードローアブルとして res/drawable に同梱）",
+  "website": "https://fonts.google.com/icons",
+  "licenses": ["Apache-2.0"]
+}
