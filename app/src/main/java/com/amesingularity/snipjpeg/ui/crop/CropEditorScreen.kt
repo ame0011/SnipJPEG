@@ -7,8 +7,6 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -211,6 +209,9 @@ fun CropEditorScreen(
     onPreview: () -> Unit,
 ) {
     val density = LocalDensity.current
+    // PredictiveBackHandler のコールバックは非 composable のため、
+    // モーションスキーマは composable 文脈でキャプチャする
+    val motionScheme = MaterialTheme.motionScheme
 
     // ボトムシート状態:トップバーの設定アイコンから expand() で展開する
     val sheetState = rememberBottomSheetScaffoldState()
@@ -238,14 +239,14 @@ fun CropEditorScreen(
             }
             // 戻るジェスチャー／ボタン完了 → 原状復元してからシートを畳む
             scope.launch {
-                sheetSlide.animateTo(0f, spring())
-                sheetAlpha.animateTo(1f, spring())
+                sheetSlide.animateTo(0f, motionScheme.defaultSpatialSpec())
+                sheetAlpha.animateTo(1f, motionScheme.defaultEffectsSpec())
             }
             sheetState.bottomSheetState.partialExpand()
         } catch (_: CancellationException) {
-            // ジェスチャー途中キャンセル → 弾性で元へ戻す
-            sheetSlide.animateTo(0f, spring())
-            sheetAlpha.animateTo(1f, spring())
+            // ジェスチャー途中キャンセル → Expressive scheme の spec で元の位置へ戻す
+            sheetSlide.animateTo(0f, motionScheme.defaultSpatialSpec())
+            sheetAlpha.animateTo(1f, motionScheme.defaultEffectsSpec())
         }
     }
 
@@ -657,6 +658,8 @@ private fun CropSettingsPanel() {
     var gridOverlay by rememberSaveable { mutableStateOf(false) }
     var imcuSnap by rememberSaveable { mutableStateOf(true) }
     var keepExif by rememberSaveable { mutableStateOf(true) }
+    // 出入りアニメーションはテーマの Expressive motion scheme に従わせる
+    val motionScheme = MaterialTheme.motionScheme
 
     Column(
         modifier = Modifier
@@ -700,12 +703,22 @@ private fun CropSettingsPanel() {
         // カスタム選択時のみ：縦横の数値入力欄（上端からスライドイン＋縦展開で出現／退出時は逆）
         AnimatedVisibility(
             visible = aspectIndex == 2,
-            enter = slideInVertically { -it } +
-                expandVertically(expandFrom = Alignment.Top) +
-                fadeIn(),
-            exit = slideOutVertically { -it } +
-                shrinkVertically(shrinkTowards = Alignment.Top) +
-                fadeOut(),
+            enter = slideInVertically(
+                animationSpec = motionScheme.defaultSpatialSpec(),
+            ) { -it } +
+                expandVertically(
+                    animationSpec = motionScheme.defaultSpatialSpec(),
+                    expandFrom = Alignment.Top,
+                ) +
+                fadeIn(animationSpec = motionScheme.fastEffectsSpec()),
+            exit = slideOutVertically(
+                animationSpec = motionScheme.defaultSpatialSpec(),
+            ) { -it } +
+                shrinkVertically(
+                    animationSpec = motionScheme.defaultSpatialSpec(),
+                    shrinkTowards = Alignment.Top,
+                ) +
+                fadeOut(animationSpec = motionScheme.fastEffectsSpec()),
         ) {
             Row(
                 modifier = Modifier
@@ -810,17 +823,15 @@ private fun AspectOptionButton(
     var popTrigger by remember { mutableIntStateOf(0) }
     // 角半径（dp）。初期値＝静止半径。
     val cornerRadius = remember { Animatable(AspectRestCornerRadiusDp) }
+    // 高次のモーションスキーマ（LaunchedEffect の suspend 文脈から参照する）
+    val motionScheme = MaterialTheme.motionScheme
     LaunchedEffect(popTrigger) {
         if (popTrigger == 0) return@LaunchedEffect
-        // 一瞬角ばらせる → 静止半径へオーバーシュート付きスプリングで戻す。
-        // stiffness を MediumLow に下げてデフォルトの約2倍の長さに ゆったりさせる。
+        // 一瞬角ばらせる → 静止半径へ Expressive scheme の spatial spec で戻す。
         cornerRadius.snapTo(AspectTapCornerRadiusDp)
         cornerRadius.animateTo(
             AspectRestCornerRadiusDp,
-            spring(
-                dampingRatio = Spring.DampingRatioLowBouncy,
-                stiffness = Spring.StiffnessLow,
-            ),
+            motionScheme.defaultSpatialSpec(),
         )
     }
     val containerColor by animateColorAsState(
@@ -829,7 +840,7 @@ private fun AspectOptionButton(
         } else {
             MaterialTheme.colorScheme.surfaceContainer
         },
-        animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy),
+        animationSpec = motionScheme.defaultEffectsSpec(),
         label = "aspect container color",
     )
     val contentColor by animateColorAsState(
@@ -838,7 +849,7 @@ private fun AspectOptionButton(
         } else {
             MaterialTheme.colorScheme.onSurfaceVariant
         },
-        animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy),
+        animationSpec = motionScheme.defaultEffectsSpec(),
         label = "aspect content color",
     )
     FilledTonalButton(

@@ -4,7 +4,6 @@ import android.os.Build
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.animation.core.spring
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -101,6 +100,9 @@ private fun PredictiveBackBridge(
     cardAlpha: Animatable<Float, AnimationVector1D>,
     onDismiss: () -> Unit,
 ) {
+    // PredictiveBackHandler のコールバックは非 composable のため、
+    // モーションスキーマは composable 文脈でキャプチャする
+    val motionScheme = MaterialTheme.motionScheme
     val view = LocalView.current
     val dialogWindow = remember(view) {
         (view as? DialogWindowProvider)?.window
@@ -141,9 +143,9 @@ private fun PredictiveBackBridge(
                 // ジェスチャー完了 → dismiss
                 onDismiss()
             } catch (e: CancellationException) {
-                // ジェスチャーキャンセル → 弾性で元へ戻す
-                cardScale.animateTo(1f, spring())
-                cardAlpha.animateTo(1f, spring())
+                // ジェスチャーキャンセル → Expressive scheme の spec で元へ戻す
+                cardScale.animateTo(1f, motionScheme.defaultSpatialSpec())
+                cardAlpha.animateTo(1f, motionScheme.defaultEffectsSpec())
             }
         }
     }

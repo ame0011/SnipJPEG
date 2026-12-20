@@ -4,8 +4,11 @@ import android.graphics.Rect
 import android.net.Uri
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.navigation.NavHostController
@@ -35,17 +38,34 @@ object Routes {
 
 @Composable
 fun SnipNavHost(navController: NavHostController = rememberNavController()) {
+    // 遷移ラムダは非 composable のため、モーションスキーマは composable 文脈でキャプチャする
+    val motionScheme = MaterialTheme.motionScheme
     NavHost(
         navController = navController,
         startDestination = Routes.START,
-        // 進む = 下層から右へ入る、戻る = 上層が右へ退く。
-        enterTransition = { slideInHorizontally(initialOffsetX = { it }) },
+        // 進む = 下層から右へ入る＋フェード、戻る = 上層が右へ退く＋フェード。
+        enterTransition = {
+            slideInHorizontally(
+                animationSpec = motionScheme.defaultSpatialSpec(),
+                initialOffsetX = { it },
+            ) + fadeIn(animationSpec = motionScheme.fastEffectsSpec())
+        },
         exitTransition = { ExitTransition.None },
         popEnterTransition = { EnterTransition.None },
-        popExitTransition = { slideOutHorizontally(targetOffsetX = { it }) },
+        popExitTransition = {
+            slideOutHorizontally(
+                animationSpec = motionScheme.defaultSpatialSpec(),
+                targetOffsetX = { it },
+            ) + fadeOut(animationSpec = motionScheme.fastEffectsSpec())
+        },
         // predictive back も同じ向き
         predictivePopEnterTransition = { _ -> EnterTransition.None },
-        predictivePopExitTransition = { _ -> slideOutHorizontally(targetOffsetX = { it }) },
+        predictivePopExitTransition = { _ ->
+            slideOutHorizontally(
+                animationSpec = motionScheme.defaultSpatialSpec(),
+                targetOffsetX = { it },
+            ) + fadeOut(animationSpec = motionScheme.fastEffectsSpec())
+        },
     ) {
         composable(Routes.START) {
             StartRoute(
