@@ -19,9 +19,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Save
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -289,7 +286,7 @@ fun CropPreviewScreen(
                         modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Save,
+                            painter = painterResource(R.drawable.ic_save),
                             contentDescription = stringResource(R.string.save),
                         )
                     }
@@ -301,7 +298,7 @@ fun CropPreviewScreen(
                         modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Share,
+                            painter = painterResource(R.drawable.ic_share),
                             contentDescription = stringResource(R.string.share),
                         )
                     }

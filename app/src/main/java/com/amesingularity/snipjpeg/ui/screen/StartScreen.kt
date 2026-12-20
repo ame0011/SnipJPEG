@@ -17,8 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -130,7 +128,7 @@ fun StartScreen(
                 )
                 IconButton(onClick = onAbout) {
                     Icon(
-                        imageVector = Icons.Filled.Info,
+                        painter = painterResource(R.drawable.ic_info),
                         contentDescription = stringResource(R.string.title_about),
                         tint = MaterialTheme.colorScheme.onBackground,
                     )

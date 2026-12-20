@@ -33,15 +33,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Redo
-import androidx.compose.material.icons.automirrored.filled.Undo
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Crop
-import androidx.compose.material.icons.filled.CropFree
-import androidx.compose.material.icons.filled.CropSquare
-import androidx.compose.material.icons.filled.Photo
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.BottomSheetScaffold
@@ -80,7 +71,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -100,6 +91,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import com.amesingularity.snipjpeg.R
+import com.amesingularity.snipjpeg.ui.util.autoMirrored
 import java.io.File
 import kotlin.math.hypot
 import kotlin.math.min
@@ -339,7 +331,7 @@ fun CropEditorScreen(
                         },
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Settings,
+                            painter = painterResource(R.drawable.ic_settings),
                             contentDescription = stringResource(R.string.settings_title),
                         )
                     }
@@ -388,8 +380,9 @@ fun CropEditorScreen(
                             enabled = undoStack.isNotEmpty(),
                         ) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Undo,
+                                painter = painterResource(R.drawable.ic_undo),
                                 contentDescription = stringResource(R.string.undo),
+                                modifier = Modifier.autoMirrored(),
                             )
                         }
                         IconButton(
@@ -397,8 +390,9 @@ fun CropEditorScreen(
                             enabled = redoStack.isNotEmpty(),
                         ) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Redo,
+                                painter = painterResource(R.drawable.ic_redo),
                                 contentDescription = stringResource(R.string.redo),
+                                modifier = Modifier.autoMirrored(),
                             )
                         }
                         Spacer(Modifier.weight(1f))
@@ -408,7 +402,7 @@ fun CropEditorScreen(
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.Crop,
+                                painter = painterResource(R.drawable.ic_crop),
                                 contentDescription = stringResource(R.string.apply_crop),
                             )
                         }
@@ -681,19 +675,19 @@ private fun CropSettingsPanel() {
             horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
         ) {
             AspectOptionButton(
-                icon = Icons.Filled.CropFree,
+                icon = painterResource(R.drawable.ic_crop_free),
                 label = stringResource(R.string.aspect_free),
                 selected = aspectIndex == 0,
                 onClick = { aspectIndex = 0 },
             )
             AspectOptionButton(
-                icon = Icons.Filled.Photo,
+                icon = painterResource(R.drawable.ic_photo),
                 label = stringResource(R.string.aspect_original),
                 selected = aspectIndex == 1,
                 onClick = { aspectIndex = 1 },
             )
             AspectOptionButton(
-                icon = Icons.Filled.CropSquare,
+                icon = painterResource(R.drawable.ic_crop_square),
                 label = stringResource(R.string.aspect_custom),
                 selected = aspectIndex == 2,
                 onClick = { aspectIndex = 2 },
@@ -787,7 +781,7 @@ private fun SettingsSwitchRow(
             thumbContent = if (checked) {
                 {
                     Icon(
-                        imageVector = Icons.Filled.Check,
+                        painter = painterResource(R.drawable.ic_check),
                         contentDescription = null,
                         modifier = Modifier.size(SwitchDefaults.IconSize),
                         tint = MaterialTheme.colorScheme.primary,
@@ -812,7 +806,7 @@ private const val AspectTapCornerRadiusDp = 4f
  */
 @Composable
 private fun AspectOptionButton(
-    icon: ImageVector,
+    icon: Painter,
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
