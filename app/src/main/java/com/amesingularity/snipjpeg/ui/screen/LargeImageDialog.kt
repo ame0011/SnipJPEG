@@ -11,6 +11,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -24,17 +25,19 @@ import androidx.navigationevent.OnBackInvokedDefaultInput
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import com.amesingularity.snipjpeg.R
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 /**
  * 大きい画像の確認ダイアログ（predictive back 対応）。
  *
- * Compose の Dialog は独立したウィンドウであり、その上の back ジェスチャーは
+ * カードは scale + fade で出現する（Expressive scheme 追従）。Compose の Dialog は
+ * 独立したウィンドウであり、その上の back ジェスチャーは
  * そのウィンドウ自身の OnBackInvokedDispatcher で処理され、Activity 側の
  * dispatcher には届かない。そのため dialog ウィンドウの dispatcher を
- * NavigationEventDispatcher へブリッジし、LocalNavigationEventDispatcherOwner
- * として明示提供する。PredictiveBackHandler がジェスチャーの progress を
- * 受け取り、カードが scale + fade で追従する。完了時は dismiss、
- * ドラッグ中にキャンセルされたら弾性で元へ戻す。
+ * NavigationEventDispatcher へブリッジし、
+ * LocalNavigationEventDispatcherOwner として明示提供する。PredictiveBackHandler が
+ * ジェスチャーの progress を受け取り、カードが scale + fade で追従する。完了時は
+ * dismiss、ドラッグ中にキャンセルされたら弾性で元へ戻す。
  *
  * API 33 未満ではブリッジを行わず、組み込みの back コールバックが即 dismiss する
  * （従来動作）。
@@ -45,10 +48,17 @@ fun LargeImageDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    // カードの scale：1f（全開）→ DialogRestScale（全閉）
-    val cardScale = remember { Animatable(1f) }
-    // カードの fade
-    val cardAlpha = remember { Animatable(1f) }
+    // カードの scale：出現時 DialogEnterScale → 1f、predictive back は 1f → DialogRestScale（全閉）
+    val cardScale = remember { Animatable(DialogEnterScale) }
+    // カードの fade：出現時 0f → 1f、predictive back は 1f → 0f
+    val cardAlpha = remember { Animatable(0f) }
+    // 出現アニメーションは Expressive scheme に従う（callback は非 composable のため
+    // composable 文脈でキャプチャする）
+    val motionScheme = MaterialTheme.motionScheme
+    LaunchedEffect(Unit) {
+        launch { cardScale.animateTo(1f, motionScheme.defaultSpatialSpec()) }
+        launch { cardAlpha.animateTo(1f, motionScheme.defaultEffectsSpec()) }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -157,6 +167,9 @@ private class BridgedNavigationEventDispatcherOwner(
 ) : NavigationEventDispatcherOwner {
     override val navigationEventDispatcher: NavigationEventDispatcher = dispatcher
 }
+
+// 出現アニメーション開始時のカード scale（Expressive 風：少し小さく出現して拡張）
+private const val DialogEnterScale = 0.9f
 
 // back ジェスチャー全進捗時のカード scale（全閉時）
 private const val DialogRestScale = 0.92f
