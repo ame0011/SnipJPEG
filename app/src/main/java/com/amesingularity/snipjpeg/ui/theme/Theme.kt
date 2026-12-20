@@ -9,24 +9,10 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.expressiveLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-
-private val LightColors = lightColorScheme(
-    primary = PrimaryLight,
-    onPrimary = OnPrimaryLight,
-    primaryContainer = PrimaryContainerLight,
-    onPrimaryContainer = OnPrimaryContainerLight,
-)
-
-private val DarkColors = darkColorScheme(
-    primary = PrimaryDark,
-    onPrimary = OnPrimaryDark,
-    primaryContainer = PrimaryContainerDark,
-    onPrimaryContainer = OnPrimaryContainerDark,
-)
 
 // Expressive な形状システム：M3 標準トークン（4/8/12/16/28dp）より一段大きな角半径。
 // AlertDialog は extraLarge、Snackbar は extraSmall などのトークン経由でこの値に従う。
@@ -53,8 +39,11 @@ fun SnipJPEGTheme(
             val context = LocalContext.current
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
-        darkTheme -> DarkColors
-        else -> LightColors
+        // Expressive color scheme: light は expressiveLightColorScheme、dark は標準の
+        // darkColorScheme（expressiveDarkColorScheme は存在しない）。ティール基調の
+        // パレット（Color.kt）は適用されない。元に戻すには git 履歴を参照。
+        darkTheme -> darkColorScheme()
+        else -> expressiveLightColorScheme()
     }
 
     MaterialTheme(
