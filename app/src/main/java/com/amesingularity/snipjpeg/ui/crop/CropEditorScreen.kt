@@ -350,6 +350,8 @@ fun CropEditorScreen(
         },
         containerColor = MaterialTheme.colorScheme.background,
         sheetContent = {
+            // 外側コンテナに横パディングを付けない：スイッチ行のリップルが画面幅いっぱいに
+            // 広がるため。16dp のインセットは各要素側で適用する。
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -357,7 +359,6 @@ fun CropEditorScreen(
                         translationY = sheetSlide.value
                         alpha = sheetAlpha.value
                     }
-                    .padding(horizontal = 16.dp)
                     .onGloballyPositioned { coords ->
                         val h = coords.size.height
                         if (sheetContentHeight != h) sheetContentHeight = h
@@ -367,7 +368,7 @@ fun CropEditorScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 12.dp),
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                 ) {
                     Text(
                         text = "${crop.width()} × ${crop.height()}",
@@ -413,7 +414,8 @@ fun CropEditorScreen(
                         }
                     }
                 }
-                HorizontalDivider()
+                // 区切り線は従来の左右インセットを維持（スイッチ行のリップルは全幅）
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 // プルアップで現れる設定セクション（メタデータ保持以外の設定はプレースホルダー）
                 CropSettingsPanel(
                     keepMetadata = keepMetadata,
@@ -671,81 +673,85 @@ private fun CropSettingsPanel(
             .verticalScroll(rememberScrollState())
             .padding(vertical = 8.dp),
     ) {
-        // アスペクト比見出し（大きめの字・中央寄せ）
-        Text(
-            text = stringResource(R.string.settings_aspect_ratio),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(12.dp))
-        // アスペクト比選択（正方形ボタン：中央アイコン＋下にラベル）
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-        ) {
-            AspectOptionButton(
-                icon = painterResource(R.drawable.ic_crop_free),
-                label = stringResource(R.string.aspect_free),
-                selected = aspectIndex == 0,
-                onClick = { aspectIndex = 0 },
+        // アスペクト比セクション：外側コンテナに横パディングを付けないためここでインセットする
+        // （スイッチ行は全幅＝リップルが画面幅いっぱいに広がる）
+        Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+            // アスペクト比見出し（大きめの字・中央寄せ）
+            Text(
+                text = stringResource(R.string.settings_aspect_ratio),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
             )
-            AspectOptionButton(
-                icon = painterResource(R.drawable.ic_photo),
-                label = stringResource(R.string.aspect_original),
-                selected = aspectIndex == 1,
-                onClick = { aspectIndex = 1 },
-            )
-            AspectOptionButton(
-                icon = painterResource(R.drawable.ic_crop_square),
-                label = stringResource(R.string.aspect_custom),
-                selected = aspectIndex == 2,
-                onClick = { aspectIndex = 2 },
-            )
-        }
-        // カスタム選択時のみ：縦横の数値入力欄（上端からスライドイン＋縦展開で出現／退出時は逆）
-        AnimatedVisibility(
-            visible = aspectIndex == 2,
-            enter = slideInVertically(
-                animationSpec = motionScheme.defaultSpatialSpec(),
-            ) { -it } +
-                expandVertically(
-                    animationSpec = motionScheme.defaultSpatialSpec(),
-                    expandFrom = Alignment.Top,
-                ) +
-                fadeIn(animationSpec = motionScheme.fastEffectsSpec()),
-            exit = slideOutVertically(
-                animationSpec = motionScheme.defaultSpatialSpec(),
-            ) { -it } +
-                shrinkVertically(
-                    animationSpec = motionScheme.defaultSpatialSpec(),
-                    shrinkTowards = Alignment.Top,
-                ) +
-                fadeOut(animationSpec = motionScheme.fastEffectsSpec()),
-        ) {
+            Spacer(Modifier.height(12.dp))
+            // アスペクト比選択（正方形ボタン：中央アイコン＋下にラベル）
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
             ) {
-                OutlinedTextField(
-                    value = customHeight,
-                    onValueChange = { customHeight = it },
-                    label = { Text(stringResource(R.string.aspect_vertical_label)) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
+                AspectOptionButton(
+                    icon = painterResource(R.drawable.ic_crop_free),
+                    label = stringResource(R.string.aspect_free),
+                    selected = aspectIndex == 0,
+                    onClick = { aspectIndex = 0 },
                 )
-                OutlinedTextField(
-                    value = customWidth,
-                    onValueChange = { customWidth = it },
-                    label = { Text(stringResource(R.string.aspect_horizontal_label)) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
+                AspectOptionButton(
+                    icon = painterResource(R.drawable.ic_photo),
+                    label = stringResource(R.string.aspect_original),
+                    selected = aspectIndex == 1,
+                    onClick = { aspectIndex = 1 },
                 )
+                AspectOptionButton(
+                    icon = painterResource(R.drawable.ic_crop_square),
+                    label = stringResource(R.string.aspect_custom),
+                    selected = aspectIndex == 2,
+                    onClick = { aspectIndex = 2 },
+                )
+            }
+            // カスタム選択時のみ：縦横の数値入力欄（上端からスライドイン＋縦展開で出現／退出時は逆）
+            AnimatedVisibility(
+                visible = aspectIndex == 2,
+                enter = slideInVertically(
+                    animationSpec = motionScheme.defaultSpatialSpec(),
+                ) { -it } +
+                    expandVertically(
+                        animationSpec = motionScheme.defaultSpatialSpec(),
+                        expandFrom = Alignment.Top,
+                    ) +
+                    fadeIn(animationSpec = motionScheme.fastEffectsSpec()),
+                exit = slideOutVertically(
+                    animationSpec = motionScheme.defaultSpatialSpec(),
+                ) { -it } +
+                    shrinkVertically(
+                        animationSpec = motionScheme.defaultSpatialSpec(),
+                        shrinkTowards = Alignment.Top,
+                    ) +
+                    fadeOut(animationSpec = motionScheme.fastEffectsSpec()),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    OutlinedTextField(
+                        value = customHeight,
+                        onValueChange = { customHeight = it },
+                        label = { Text(stringResource(R.string.aspect_vertical_label)) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = customWidth,
+                        onValueChange = { customWidth = it },
+                        label = { Text(stringResource(R.string.aspect_horizontal_label)) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -761,7 +767,8 @@ private fun CropSettingsPanel(
     }
 }
 
-/** 設定行：ラベル＋スイッチ（行全体をタップするとトグル）。 */
+/** 設定行：ラベル＋スイッチ（行全体をタップするとトグル）。
+ * リップルは画面幅いっぱいに広がる：横インセットは toggleable の内側に適用する。 */
 @Composable
 private fun SettingsSwitchRow(
     label: String,
@@ -776,7 +783,7 @@ private fun SettingsSwitchRow(
                 role = Role.Switch,
                 onValueChange = onCheckedChange,
             )
-            .padding(vertical = 4.dp),
+            .padding(horizontal = 16.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
