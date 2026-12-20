@@ -23,6 +23,12 @@
  * otherwise still show the uncropped original) is detached and zeroed. No
  * byte offsets or payload length change, so unrelated tags - including
  * Orientation, GPS and MakerNote offsets - stay valid.
+ *
+ * The caller may opt out of metadata preservation (keep_meta = 0): every
+ * collected segment (EXIF / XMP / ICC / COM / generic APPn) is then dropped
+ * from the output, and no EXIF dimension fix-up / thumbnail removal runs.
+ * The structural JFIF APP0 / Adobe APP14 headers re-derived by the encoder
+ * are unaffected (they are not part of the collected metadata).
  */
 #include <jni.h>
 #include <stdio.h>
@@ -462,7 +468,8 @@ cleanup:
     return rc;
 }
 
-static int do_crop(const char *src, const char *dst, int x, int y, int w, int h) {
+static int do_crop(const char *src, const char *dst, int x, int y, int w, int h,
+                   int keep_meta) {
     struct jpeg_decompress_struct srcinfo;
     struct jpeg_compress_struct dstinfo;
     snip_error_mgr jerr_s, jerr_d;
@@ -498,6 +505,13 @@ static int do_crop(const char *src, const char *dst, int x, int y, int w, int h)
     jerr_d.jmpbuf = &jmp;
 
     if (snip_meta_walk(src, &meta) != 0) goto cleanup;
+
+    /* メタデータ破棄時は収集済みセグメント（EXIF / ICC / APPn / COM）を
+     * すべて解放する。fixup / 書き出しは空となり自然にスキップされる
+     * （JFIF APP0 / Adobe APP14 はエンコーダが再導出するため対象外）。 */
+    if (!keep_meta) {
+        snip_meta_free(&meta);
+    }
 
     jpeg_create_decompress(&srcinfo);
     src_created = 1;
@@ -575,7 +589,8 @@ JNIEXPORT jint JNICALL
 Java_com_amesingularity_snipjpeg_jni_NativeBridge_crop(JNIEnv *env, jclass clazz,
                                                        jstring jsrc, jstring jdst,
                                                        jint x, jint y,
-                                                       jint w, jint h) {
+                                                       jint w, jint h,
+                                                       jboolean keep_meta) {
     (void)clazz;
     const char *src = (*env)->GetStringUTFChars(env, jsrc, NULL);
     const char *dst = (*env)->GetStringUTFChars(env, jdst, NULL);
@@ -584,7 +599,7 @@ Java_com_amesingularity_snipjpeg_jni_NativeBridge_crop(JNIEnv *env, jclass clazz
         if (dst != NULL) (*env)->ReleaseStringUTFChars(env, jdst, dst);
         return -2;
     }
-    int rc = do_crop(src, dst, (int)x, (int)y, (int)w, (int)h);
+    int rc = do_crop(src, dst, (int)x, (int)y, (int)w, (int)h, keep_meta ? 1 : 0);
     (*env)->ReleaseStringUTFChars(env, jsrc, src);
     (*env)->ReleaseStringUTFChars(env, jdst, dst);
     return rc;

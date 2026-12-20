@@ -189,7 +189,7 @@ class NativeBridgeTest {
         // 4:4:4 (iMCU 8x8) を使い、クロマアップサンプリングの境界差を避けて復号画素を比較する
         val src = tempFile("crop_src.jpg", asset("baseline444_64x64.jpg"))
         val dst = tempFile("crop_dst.jpg")
-        assertEquals(0, NativeBridge.crop(src.path, dst.path, 16, 16, 32, 32))
+        assertEquals(0, NativeBridge.crop(src.path, dst.path, 16, 16, 32, 32, true))
 
         val info = NativeBridge.readInfo(dst.path)
         assertNotNull(info)
@@ -209,7 +209,7 @@ class NativeBridgeTest {
     fun crop_emitsProgressiveJpeg() {
         val src = tempFile("prog_src.jpg", asset("baseline_64x64.jpg"))
         val dst = tempFile("prog_dst.jpg")
-        assertEquals(0, NativeBridge.crop(src.path, dst.path, 0, 0, 32, 32))
+        assertEquals(0, NativeBridge.crop(src.path, dst.path, 0, 0, 32, 32, true))
 
         val segments = JpegTestSupport.parseSegments(dst.readBytes())
         assertTrue("output has no SOF2", segments.any { it.marker == 0xC2 })
@@ -239,7 +239,7 @@ class NativeBridgeTest {
         )
         val src = tempFile("meta_src.jpg", srcBytes)
         val dst = tempFile("meta_dst.jpg")
-        assertEquals(0, NativeBridge.crop(src.path, dst.path, 16, 16, 32, 32))
+        assertEquals(0, NativeBridge.crop(src.path, dst.path, 16, 16, 32, 32, true))
 
         val out = dst.readBytes()
         val exifSegments = JpegTestSupport.segmentsWithMarker(out, 0xE1)
@@ -274,9 +274,39 @@ class NativeBridgeTest {
     }
 
     @Test
+    fun crop_dropsAllMetadataWhenKeepMetadataFalse() {
+        val xmp = "http://ns.adobe.com/xap/1.0/".toByteArray(Charsets.US_ASCII) +
+            byteArrayOf(0) +
+            "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"/>".toByteArray(Charsets.UTF_8)
+        val icc = "ICC_PROFILE".toByteArray(Charsets.US_ASCII) +
+            byteArrayOf(0, 1, 1) +
+            ByteArray(16) { (it + 1).toByte() }
+        val com = "snipjpeg-comment".toByteArray(Charsets.US_ASCII)
+        val exif = JpegTestSupport.exifWithDimensionsAndThumbnail(64, 64)
+
+        val srcBytes = JpegTestSupport.injectSegments(
+            asset("baseline_64x64.jpg"),
+            Segment(0xE1, exif),
+            Segment(0xE1, xmp),
+            Segment(0xE2, icc),
+            Segment(0xFE, com),
+        )
+        val src = tempFile("drop_meta_src.jpg", srcBytes)
+        val dst = tempFile("drop_meta_dst.jpg")
+        assertEquals(0, NativeBridge.crop(src.path, dst.path, 16, 16, 32, 32, false))
+
+        // 注入した APP1（Exif / XMP）・APP2（ICC）・COM はすべて出力されない
+        // （エンコーダ自体は APP1/APP2/COM を出力しないため 0 件で検証できる）
+        val out = dst.readBytes()
+        assertEquals("APP1 should be dropped", 0, JpegTestSupport.segmentsWithMarker(out, 0xE1).size)
+        assertEquals("APP2 should be dropped", 0, JpegTestSupport.segmentsWithMarker(out, 0xE2).size)
+        assertEquals("COM should be dropped", 0, JpegTestSupport.segmentsWithMarker(out, 0xFE).size)
+    }
+
+    @Test
     fun crop_failsForMissingSource() {
         val missing = File(context.cacheDir, "missing_source.jpg").apply { delete() }
         val dst = tempFile("missing_dst.jpg")
-        assertNotEquals(0, NativeBridge.crop(missing.path, dst.path, 0, 0, 16, 16))
+        assertNotEquals(0, NativeBridge.crop(missing.path, dst.path, 0, 0, 16, 16, true))
     }
 }

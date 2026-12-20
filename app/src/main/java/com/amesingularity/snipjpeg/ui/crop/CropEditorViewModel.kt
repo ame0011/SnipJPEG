@@ -83,8 +83,8 @@ class CropEditorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** ロスレス切り抜きをギャラリーへ保存し content URI を返す。失敗時 null。 */
-    suspend fun saveCrop(source: SourceImage, crop: Rect): Uri? {
-        val file = cropToCache(source, crop) ?: return null
+    suspend fun saveCrop(source: SourceImage, crop: Rect, keepMetadata: Boolean): Uri? {
+        val file = cropToCache(source, crop, keepMetadata) ?: return null
         return try {
             withContext(Dispatchers.IO) { insertToGallery(file) }
         } finally {
@@ -94,8 +94,8 @@ class CropEditorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** ロスレス切り抜きを共有用 content URI 化する（ギャラリー保存はしない）。失敗時 null。 */
-    suspend fun cropForShare(source: SourceImage, crop: Rect): Uri? {
-        val file = cropToCache(source, crop) ?: return null
+    suspend fun cropForShare(source: SourceImage, crop: Rect, keepMetadata: Boolean): Uri? {
+        val file = cropToCache(source, crop, keepMetadata) ?: return null
         val app = getApplication<Application>()
         return try {
             FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", file)
@@ -110,7 +110,7 @@ class CropEditorViewModel(app: Application) : AndroidViewModel(app) {
      * ロスレス切り抜きをキャッシュ内へ書き出す。共有中の chooser が読む前に上書きしないよう
      * 毎回ユニーク名で作成し、古いキャッシュは一定数だけ残して掃除する。成功時ファイル、失敗時 null。
      */
-    private suspend fun cropToCache(source: SourceImage, crop: Rect): File? =
+    private suspend fun cropToCache(source: SourceImage, crop: Rect, keepMetadata: Boolean): File? =
         withContext(Dispatchers.IO) {
             val app = getApplication<Application>()
             // FileProvider の root は「ファイルの親ディレクトリ」でなければならないため専用サブディレクトリを使う
@@ -132,6 +132,7 @@ class CropEditorViewModel(app: Application) : AndroidViewModel(app) {
                 crop.top,
                 crop.width(),
                 crop.height(),
+                keepMetadata,
             )
             if (rc != 0) {
                 out.delete()

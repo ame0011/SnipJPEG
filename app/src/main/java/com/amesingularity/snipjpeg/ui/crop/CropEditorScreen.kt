@@ -144,8 +144,8 @@ internal fun LoadingPlaceholder() {
 }
 
 /**
- * ルートラッパー：crop 矩形の所有（rememberSaveable）と、切り抜きボタン押下時の
- * 矩形のナビゲーション引数渡しが担当する。保存／共有はプレビュー画面側で行う。
+ * ルートラッパー：crop 矩形とメタデータ保持設定の所有（rememberSaveable）と、
+ * 切り抜きボタン押下時のナビゲーション引数渡しが担当する。保存／共有はプレビュー画面側で行う。
  *
  * Rect は Parcelable のため crop 矩形は rememberSaveable でプロセス死・画面回転
  * またぎに復元できる（VM は再起動されるがソースパスはナビゲーション引数として
@@ -155,9 +155,10 @@ internal fun LoadingPlaceholder() {
 fun CropEditorRoute(
     sourcePath: String,
     onBack: () -> Unit,
-    onPreview: (Rect) -> Unit,
+    onPreview: (Rect, Boolean) -> Unit,
 ) {
     var crop by rememberSaveable { mutableStateOf<Rect?>(null) }
+    var keepMetadata by rememberSaveable { mutableStateOf(true) }
 
     SourceImageContent(sourcePath = sourcePath, onBack = onBack) { source ->
         // 初回読み込み時はスナップ済みの全範囲矩形を既定の切り抜き矩形にする。
@@ -171,9 +172,11 @@ fun CropEditorRoute(
             CropEditorScreen(
                 source = source,
                 crop = c,
+                keepMetadata = keepMetadata,
+                onKeepMetadataChange = { keepMetadata = it },
                 onCropChanged = { crop = snapAndClamp(source, it) },
                 onBack = onBack,
-                onPreview = { onPreview(c) },
+                onPreview = { onPreview(c, keepMetadata) },
             )
         } else {
             LoadingPlaceholder()
@@ -196,6 +199,8 @@ fun CropEditorRoute(
 fun CropEditorScreen(
     source: SourceImage,
     crop: Rect,
+    keepMetadata: Boolean,
+    onKeepMetadataChange: (Boolean) -> Unit,
     onCropChanged: (Rect) -> Unit,
     onBack: () -> Unit,
     onPreview: () -> Unit,
@@ -409,8 +414,11 @@ fun CropEditorScreen(
                     }
                 }
                 HorizontalDivider()
-                // プルアップで現れる設定セクション（プレースホルダー）
-                CropSettingsPanel()
+                // プルアップで現れる設定セクション（メタデータ保持以外の設定はプレースホルダー）
+                CropSettingsPanel(
+                    keepMetadata = keepMetadata,
+                    onKeepMetadataChange = onKeepMetadataChange,
+                )
             }
         },
     ) { padding ->
@@ -637,20 +645,23 @@ private val SheetPeekHeight = 104.dp
 private const val SheetRestAlpha = 0.5f
 
 /**
- * 設定セクション（プレースホルダー）：アスペクト比ボタン（カスタム選択時は縦横入力欄が
+ * 設定セクション：アスペクト比ボタン（カスタム選択時は縦横入力欄が
  * スライドイン／スライドアウト）とスイッチ行。
- * すべて選択状態を保持するだけで切り抜き結果には影響しない（未実装）。
- * TODO: 各設定を実際の動作（比率拘束・グリッド描画・スナップ切替・EXIF 保持）へ接続する。
+ * 「メタデータ保持」は切り抜き結果（保存／共有）へ接続済み。その他は選択状態を
+ * 保持するだけで切り抜き結果には影響しない（未実装）。
+ * TODO: 各設定を実際の動作（比率拘束・グリッド描画・スナップ切替）へ接続する。
  */
 @Composable
-private fun CropSettingsPanel() {
+private fun CropSettingsPanel(
+    keepMetadata: Boolean,
+    onKeepMetadataChange: (Boolean) -> Unit,
+) {
     var aspectIndex by rememberSaveable { mutableStateOf(0) }
     // カスタム時の縦横入力値（プレースホルダー：保持のみ）
     var customHeight by rememberSaveable { mutableStateOf("") }
     var customWidth by rememberSaveable { mutableStateOf("") }
     var gridOverlay by rememberSaveable { mutableStateOf(false) }
     var imcuSnap by rememberSaveable { mutableStateOf(true) }
-    var keepExif by rememberSaveable { mutableStateOf(true) }
     // 出入りアニメーションはテーマの Expressive motion scheme に従わせる
     val motionScheme = MaterialTheme.motionScheme
 
@@ -744,13 +755,13 @@ private fun CropSettingsPanel() {
         SettingsSwitchRow(stringResource(R.string.settings_imcu_snap), imcuSnap) {
             imcuSnap = it
         }
-        SettingsSwitchRow(stringResource(R.string.settings_keep_exif), keepExif) {
-            keepExif = it
+        SettingsSwitchRow(stringResource(R.string.settings_keep_metadata), keepMetadata) {
+            onKeepMetadataChange(it)
         }
     }
 }
 
-/** 設定行：ラベル＋スイッチ（行全体をタップするとトグル。プレースホルダー：状態の更新のみ）。 */
+/** 設定行：ラベル＋スイッチ（行全体をタップするとトグル）。 */
 @Composable
 private fun SettingsSwitchRow(
     label: String,

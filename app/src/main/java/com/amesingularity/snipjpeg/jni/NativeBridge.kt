@@ -23,7 +23,18 @@ object NativeBridge {
      * 出力は常にプログレッシブ JPEG（DCT 係数はそのまま保持されロスレス）。
      *
      * @param x,y,width,height ソースピクセル座標・サイズ（iMCU整列であること）
+     * @param keepMetadata true なら全メタデータ（EXIF / ICC / XMP / COM 等）を保持
+     *         する（EXIF は出力サイズへの寸法書き換えとサムネイル除去を行う）。
+     *         false なら収集したメタデータセグメントをすべて破棄する。
      * @return 0 = 成功、それ以外 = 失敗
      */
-    external fun crop(srcPath: String, dstPath: String, x: Int, y: Int, width: Int, height: Int): Int
+    external fun crop(
+        srcPath: String,
+        dstPath: String,
+        x: Int,
+        y: Int,
+        width: Int,
+        height: Int,
+        keepMetadata: Boolean,
+    ): Int
 }

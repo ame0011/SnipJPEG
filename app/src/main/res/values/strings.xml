@@ -34,5 +34,5 @@
     <string name="aspect_horizontal_label">横</string>
     <string name="settings_grid">グリッド表示</string>
     <string name="settings_imcu_snap">iMCU 境界スナップ</string>
-    <string name="settings_keep_exif">EXIF 保持</string>
+    <string name="settings_keep_metadata">メタデータ保持</string>
 </resources>

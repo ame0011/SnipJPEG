@@ -73,13 +73,14 @@ internal fun parseRectCoords(raw: String?): IntArray? {
 /**
  * プレビュー画面のルートラッパー：保存／共有フローとスナックバーの所有を担当する。
  * ソース情報は [SourceImageContent] 経由で読み込む（ヘッダ readInfo のみで軽量）。
- * crop 矩形はナビゲーション引数由来のため、プロセス死・回転からも復元できる。
- * 保存・共有後はこの画面に留まり、戻るで調整画面へ戻れる。
+ * crop 矩形とメタデータ保持設定はナビゲーション引数由来のため、プロセス死・回転からも
+ * 復元できる。保存・共有後はこの画面に留まり、戻るで調整画面へ戻れる。
  */
 @Composable
 fun CropPreviewRoute(
     sourcePath: String,
     crop: Rect,
+    keepMetadata: Boolean,
     onBack: () -> Unit,
 ) {
     // SourceImageContent 内と同じ NavBackStackEntry スコープで同一インスタンスを共有する。
@@ -99,7 +100,7 @@ fun CropPreviewRoute(
         fun performSave() {
             applying = true
             scope.launch {
-                val uri = vm.saveCrop(source, crop)
+                val uri = vm.saveCrop(source, crop, keepMetadata)
                 applying = false
                 snackbarHostState.showSnackbar(
                     if (uri != null) savedMessage else failedMessage,
@@ -150,7 +151,7 @@ fun CropPreviewRoute(
                 if (!applying) {
                     applying = true
                     scope.launch {
-                        val uri = vm.cropForShare(source, crop)
+                        val uri = vm.cropForShare(source, crop, keepMetadata)
                         applying = false
                         if (uri != null) {
                             val share = Intent(Intent.ACTION_SEND).apply {

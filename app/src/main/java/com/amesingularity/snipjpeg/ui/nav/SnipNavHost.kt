@@ -25,15 +25,15 @@ import com.amesingularity.snipjpeg.ui.screen.StartRoute
 object Routes {
     const val START = "start"
     const val CROP = "crop/{sourcePath}"
-    const val CROP_PREVIEW = "cropPreview/{sourcePath}/{crop}"
+    const val CROP_PREVIEW = "cropPreview/{sourcePath}/{crop}/{keepMetadata}"
     const val ABOUT = "about"
 
     /** キャッシュパスは "/" を含むため、ルート埋め込み前に URL エンコードする。 */
     fun crop(sourcePath: String) = "crop/${Uri.encode(sourcePath)}"
 
     /** crop 矩形は "left,top,right,bottom" 形式で渡す。ソースパスは同様に URL エンコードする。 */
-    fun cropPreview(sourcePath: String, crop: Rect) =
-        "cropPreview/${Uri.encode(sourcePath)}/${crop.left},${crop.top},${crop.right},${crop.bottom}"
+    fun cropPreview(sourcePath: String, crop: Rect, keepMetadata: Boolean) =
+        "cropPreview/${Uri.encode(sourcePath)}/${crop.left},${crop.top},${crop.right},${crop.bottom}/$keepMetadata"
 }
 
 @Composable
@@ -81,14 +81,17 @@ fun SnipNavHost(navController: NavHostController = rememberNavController()) {
             CropEditorRoute(
                 sourcePath = sourcePath,
                 onBack = { navController.popBackStack() },
-                onPreview = { crop ->
-                    navController.navigate(Routes.cropPreview(sourcePath, crop))
+                onPreview = { crop, keepMetadata ->
+                    navController.navigate(Routes.cropPreview(sourcePath, crop, keepMetadata))
                 },
             )
         }
         composable(Routes.CROP_PREVIEW) { entry ->
             val sourcePath = entry.arguments?.getString("sourcePath").orEmpty()
             val crop = parseCropRect(entry.arguments?.getString("crop"))
+            // 欠落／不正値は既定の保持扱いにフォールバックする
+            val keepMetadata = entry.arguments?.getString("keepMetadata")
+                ?.toBooleanStrictOrNull() ?: true
             if (crop == null) {
                 // 引数が不正な場合は遷移元へ戻る。
                 LaunchedEffect(Unit) { navController.popBackStack() }
@@ -96,6 +99,7 @@ fun SnipNavHost(navController: NavHostController = rememberNavController()) {
                 CropPreviewRoute(
                     sourcePath = sourcePath,
                     crop = crop,
+                    keepMetadata = keepMetadata,
                     onBack = { navController.popBackStack() },
                 )
             }
