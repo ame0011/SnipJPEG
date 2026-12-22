@@ -32,6 +32,7 @@
     <string name="aspect_custom">カスタム</string>
     <string name="aspect_vertical_label">縦</string>
     <string name="aspect_horizontal_label">横</string>
+    <string name="aspect_imcu_note">ロスレス切り抜きは iMCU 単位で切り出すため、比率が指定値から多少ずれる場合があります</string>
     <string name="settings_grid">グリッド表示</string>
     <string name="settings_keep_metadata">メタデータ保持</string>
 </resources>

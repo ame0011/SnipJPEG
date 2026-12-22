@@ -220,7 +220,7 @@ fun CropEditorRoute(
  * （[CropEditorRoute]）が担い、元に戻す／やり直しのスタックはここで所有する。
  *
  * 下部バー（寸法・元に戻す／やり直し・切り抜き）と設定セクションはボトムシートに
- * 配置する。peek 状態では下部バーだけが見え、プルアップで設定（プレースホルダー）が現れる。
+ * 配置する。peek 状態では下部バーだけが見え、プルアップで設定セクションが現れる。
  * トップバーの設定アイコンでも展開／折りたたみをトグルする。
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -247,6 +247,15 @@ fun CropEditorScreen(
     // グリッド表示（ルール・オブ・スリーズの 3×3 分割線）の状態。UI のみの設定で
     // 切り抜き結果には影響しないため、この画面のオーバーレイ描画にのみ使用される。
     var gridOverlay by rememberSaveable { mutableStateOf(false) }
+
+    // アスペクト比の選択状態。ジェスチャ層の比率拘束と、切替時の枠調整（および
+    // 下記の元に戻すスタック）の両方に必要のためこの画面が所有する。カスタム時の
+    // 縦横は表示空間での比率成分（縦＝高さ、横＝幅）。
+    var aspectIndex by rememberSaveable { mutableStateOf(0) }
+    var customHeight by rememberSaveable { mutableStateOf("") }
+    var customWidth by rememberSaveable { mutableStateOf("") }
+    // 現在の比率拘束（自由／カスタム入力が不正時は null）
+    val constraint = aspectConstraint(source, aspectIndex, customHeight, customWidth)
 
     // predictive back:シート内容は戻るジェスチャー追従で下滑せ＋fade する
     val sheetSlide = remember { Animatable(0f) }
@@ -301,6 +310,24 @@ fun CropEditorScreen(
         redoStack = redoStack.dropLast(1)
         undoStack = (undoStack + crop).takeLast(MAX_HISTORY)
         onCropChanged(next)
+    }
+
+    // アスペクト比の選択／入力変更。拘束が変わるときは refitAspect で枠を調整し、
+    // 元に戻すスタックへ 1 ステップ積む（redo はクリア）。拘束が null（自由／
+    // カスタム入力が不正）や調整が不要なときは状態の更新のみ。
+    fun applyAspect(index: Int, height: String, width: String) {
+        val next = aspectConstraint(source, index, height, width)
+        val current = aspectConstraint(source, aspectIndex, customHeight, customWidth)
+        aspectIndex = index
+        customHeight = height
+        customWidth = width
+        if (next == null || next == current) return
+        val refit = refitAspect(source, crop, next)
+        if (refit != crop) {
+            undoStack = (undoStack + crop).takeLast(MAX_HISTORY)
+            redoStack = emptyList()
+            onCropChanged(refit)
+        }
     }
 
     val (dispW, dispH) =
@@ -450,12 +477,17 @@ fun CropEditorScreen(
                 }
                 // 区切り線は従来の左右インセットを維持（スイッチ行のリップルは全幅）
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                // プルアップで現れる設定セクション（メタデータ保持以外の設定はプレースホルダー）
+                // プルアップで現れる設定セクション（アスペクト比・グリッド・メタデータ）
                 CropSettingsPanel(
                     keepMetadata = keepMetadata,
                     onKeepMetadataChange = onKeepMetadataChange,
                     gridOverlay = gridOverlay,
                     onGridOverlayChange = { gridOverlay = it },
+                    aspectIndex = aspectIndex,
+                    customHeight = customHeight,
+                    customWidth = customWidth,
+                    aspectConstrained = constraint != null,
+                    onAspectChange = { index, height, width -> applyAspect(index, height, width) },
                 )
             }
         },
@@ -562,6 +594,7 @@ fun CropEditorScreen(
                         scale = scale,
                         source = source,
                         currentCrop = crop,
+                        constraint = constraint,
                         onCropChanged = onCropChanged,
                         onGestureEnd = { before ->
                             // ドラッグ終了時: 矩形が変わっていれば開始時矩形を
@@ -580,14 +613,16 @@ fun CropEditorScreen(
 }
 
 /** 本体ドラッグ（移動）＋4隅ハンドル（リサイズ）。隅の対応付けは [OrientationMapper.sourceCornerFor]
- * で表示向きに変換し、そのソース corner の 2 辺を動かす。MCU スナップは呼び出し側で行い、
- * ジェスチャ終了時は開始時矩形を [onGestureEnd] へ返す（元に戻す履歴の確定に使用）。 */
+ * で表示向きに変換し、そのソース corner の 2 辺を動かす。[constraint] が non-null の間は
+ * 移動をスライドクランプ・リサイズを対角アンカー＋比率拘束で補正する（MCU スナップは
+ * 呼び出し側で行い、ジェスチャ終了時は開始時矩形を [onGestureEnd] へ返す）。 */
 @Composable
 private fun CropGestureLayer(
     dispCrop: Rect,
     scale: Float,
     source: SourceImage,
     currentCrop: Rect,
+    constraint: AspectConstraint?,
     onCropChanged: (Rect) -> Unit,
     onGestureEnd: (Rect) -> Unit,
     modifier: Modifier = Modifier,
@@ -596,6 +631,7 @@ private fun CropGestureLayer(
     val scaleState by rememberUpdatedState(scale)
     val cropState by rememberUpdatedState(currentCrop)
     val sourceState by rememberUpdatedState(source)
+    val constraintState by rememberUpdatedState(constraint)
     val onCropChangedState by rememberUpdatedState(onCropChanged)
     val onGestureEndState by rememberUpdatedState(onGestureEnd)
     val handleRadiusPx = with(LocalDensity.current) { 28.dp.toPx() }
@@ -654,7 +690,16 @@ private fun CropGestureLayer(
                             c.left + si, c.top + sj, c.right + si, c.bottom + sj,
                         )
                     }
-                    onCropChangedState(next)
+                    // アスペクト比拘束: 移動は端接触時の比率の歪みを防ぐスライドクランプ、
+                    // 隅リサイズは対角アンカー固定＋比率拘束（AspectRatio.kt の純粋関数）
+                    val con = constraintState
+                    onCropChangedState(
+                        when {
+                            con == null -> next
+                            mode == 0 -> constrainMove(sourceState, next)
+                            else -> constrainResize(sourceState, next, corner, con)
+                        },
+                    )
                 },
                 // 終了（キャンセル含む）: 開始時矩形を履歴確定の合図として返す。
                 onDragEnd = { onGestureEndState(startCrop) },
@@ -706,9 +751,11 @@ private const val SheetRestAlpha = 0.5f
  * 設定セクション：アスペクト比ボタン（カスタム選択時は縦横入力欄が
  * スライドイン／スライドアウト）とスイッチ行。
  * 「メタデータ保持」は切り抜き結果（保存／共有）へ、「グリッド表示」は
- * 切り抜き画面の 3×3 グリッドオーバーレイ描画へ接続済み。
- * その他は選択状態を保持するだけで切り抜き結果には影響しない（未実装）。
- * TODO: 各設定を実際の動作（比率拘束）へ接続する。
+ * 切り抜き画面の 3×3 グリッドオーバーレイ描画へ、「アスペクト比」は
+ * 切り抜き矩形の比率拘束へ接続済み（状態は [CropEditorScreen] が所有し、
+ * 切替時の枠調整と元に戻すもそちらが担当する）。
+ * 拘束が有効な間は、見出しとボタンの間に iMCU 整列による比率ずれの注記を
+ * 表示する。
  */
 @Composable
 private fun CropSettingsPanel(
@@ -716,11 +763,12 @@ private fun CropSettingsPanel(
     onKeepMetadataChange: (Boolean) -> Unit,
     gridOverlay: Boolean,
     onGridOverlayChange: (Boolean) -> Unit,
+    aspectIndex: Int,
+    customHeight: String,
+    customWidth: String,
+    aspectConstrained: Boolean,
+    onAspectChange: (index: Int, height: String, width: String) -> Unit,
 ) {
-    var aspectIndex by rememberSaveable { mutableStateOf(0) }
-    // カスタム時の縦横入力値（プレースホルダー：保持のみ）
-    var customHeight by rememberSaveable { mutableStateOf("") }
-    var customWidth by rememberSaveable { mutableStateOf("") }
     // 出入りアニメーションはテーマの Expressive motion scheme に従わせる
     val motionScheme = MaterialTheme.motionScheme
 
@@ -742,6 +790,37 @@ private fun CropSettingsPanel(
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(12.dp))
+            // iMCU 整列の注記:比率拘束が有効な間だけ表示する
+            // （カスタム入力欄と同じスライド＋縦展開＋フェードの出入りアニメーション）
+            AnimatedVisibility(
+                visible = aspectConstrained,
+                enter = slideInVertically(
+                    animationSpec = motionScheme.defaultSpatialSpec(),
+                ) { -it } +
+                    expandVertically(
+                        animationSpec = motionScheme.defaultSpatialSpec(),
+                        expandFrom = Alignment.Top,
+                    ) +
+                    fadeIn(animationSpec = motionScheme.fastEffectsSpec()),
+                exit = slideOutVertically(
+                    animationSpec = motionScheme.defaultSpatialSpec(),
+                ) { -it } +
+                    shrinkVertically(
+                        animationSpec = motionScheme.defaultSpatialSpec(),
+                        shrinkTowards = Alignment.Top,
+                    ) +
+                    fadeOut(animationSpec = motionScheme.fastEffectsSpec()),
+            ) {
+                Text(
+                    text = stringResource(R.string.aspect_imcu_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                )
+            }
             // アスペクト比選択（正方形ボタン：中央アイコン＋下にラベル）
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -751,19 +830,19 @@ private fun CropSettingsPanel(
                     icon = painterResource(R.drawable.ic_crop_free),
                     label = stringResource(R.string.aspect_free),
                     selected = aspectIndex == 0,
-                    onClick = { aspectIndex = 0 },
+                    onClick = { onAspectChange(0, customHeight, customWidth) },
                 )
                 AspectOptionButton(
                     icon = painterResource(R.drawable.ic_photo),
                     label = stringResource(R.string.aspect_original),
                     selected = aspectIndex == 1,
-                    onClick = { aspectIndex = 1 },
+                    onClick = { onAspectChange(1, customHeight, customWidth) },
                 )
                 AspectOptionButton(
                     icon = painterResource(R.drawable.ic_crop_square),
                     label = stringResource(R.string.aspect_custom),
                     selected = aspectIndex == 2,
-                    onClick = { aspectIndex = 2 },
+                    onClick = { onAspectChange(2, customHeight, customWidth) },
                 )
             }
             // カスタム選択時のみ：縦横の数値入力欄（上端からスライドイン＋縦展開で出現／退出時は逆）
@@ -794,7 +873,7 @@ private fun CropSettingsPanel(
                 ) {
                     OutlinedTextField(
                         value = customHeight,
-                        onValueChange = { customHeight = it },
+                        onValueChange = { onAspectChange(2, it, customWidth) },
                         label = { Text(stringResource(R.string.aspect_vertical_label)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
@@ -802,7 +881,7 @@ private fun CropSettingsPanel(
                     )
                     OutlinedTextField(
                         value = customWidth,
-                        onValueChange = { customWidth = it },
+                        onValueChange = { onAspectChange(2, customHeight, it) },
                         label = { Text(stringResource(R.string.aspect_horizontal_label)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
@@ -876,7 +955,7 @@ private const val AspectTapCornerRadiusDp = 4f
 /**
  * アスペクト比選択ボタン：正方形的大きさ＋中央にアイコン＋その下にラベル。
  * タップ時は角が一瞬角ばって静止半径へスプリングで戻り、選択状態は配色の滑らかな
- * 遷移で表現する（プレースホルダー：状態の更新のみ）。
+ * 遷移で表現する。
  */
 @Composable
 private fun AspectOptionButton(
