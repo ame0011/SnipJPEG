@@ -8,6 +8,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -35,7 +37,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -195,9 +199,16 @@ fun CropPreviewRoute(
     }
 }
 
+// 保存ボタンの角半径（dp）：静止時 24dp（= 48dp サイズの半円で完全な円、既定の
+// filledTonalShape と同じ外観）、タップ時は一瞬だけ 4dp まで角ばらせてから
+// 静止半径へスプリングで戻す（アスペクト比ボタンと同じ MD3 Expressive 風のタップ反応）。
+private const val SaveRestCornerRadiusDp = 24f
+private const val SaveTapCornerRadiusDp = 4f
+
 /**
  * 切り抜き結果プレビュー：切り抜き範囲のみを領域にフィットして描画する（即時表示）。
  * 保存と共有は別ボタンが担当する。crop 矩形の所有は呼び出し側 ([CropPreviewRoute]) が担う。
+ * 保存ボタンはタップ時に角が一瞬角ばって円へスプリングで戻る（[SaveButton] 参照）。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -318,19 +329,51 @@ fun CropPreviewScreen(
                         )
                     }
                     Spacer(Modifier.weight(1f))
-                    FilledTonalButton(
-                        onClick = onSave,
-                        enabled = !applying,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_save),
-                            contentDescription = stringResource(R.string.save),
-                        )
-                    }
+                    SaveButton(onClick = onSave, enabled = !applying)
                 }
             }
         }
+    }
+}
+
+/**
+ * 保存ボタン：トーナルコンテナ＋中央アイコン。タップ時は角が一瞬角ばって静止半径
+ * （円）へ Expressive spatial spec のスプリングで戻る（アスペクト比ボタンと同じ反応）。
+ */
+@Composable
+private fun SaveButton(
+    onClick: () -> Unit,
+    enabled: Boolean,
+) {
+    // タップ トリップ: tap ごとにインクリメント。LaunchedEffect はキー変化で再起動
+    // され、前のバネ戻しコルーチンは自動キャンセルされる（連打でも安全）。
+    var popTrigger by remember { mutableIntStateOf(0) }
+    // 角半径（dp）。初期値＝静止半径。
+    val cornerRadius = remember { Animatable(SaveRestCornerRadiusDp) }
+    // 高次のモーションスキーマ（LaunchedEffect の suspend 文脈から参照する）
+    val motionScheme = MaterialTheme.motionScheme
+    LaunchedEffect(popTrigger) {
+        if (popTrigger == 0) return@LaunchedEffect
+        // 一瞬角ばらせる → 静止半径へ Expressive scheme の spatial spec で戻す。
+        cornerRadius.snapTo(SaveTapCornerRadiusDp)
+        cornerRadius.animateTo(
+            SaveRestCornerRadiusDp,
+            motionScheme.defaultSpatialSpec(),
+        )
+    }
+    FilledTonalButton(
+        onClick = {
+            popTrigger++
+            onClick()
+        },
+        enabled = enabled,
+        shape = RoundedCornerShape(cornerRadius.value.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        modifier = Modifier.size(48.dp),
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_save),
+            contentDescription = stringResource(R.string.save),
+        )
     }
 }
