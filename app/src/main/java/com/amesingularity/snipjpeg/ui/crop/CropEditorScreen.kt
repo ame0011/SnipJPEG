@@ -741,10 +741,12 @@ private fun CropGestureLayer(
                         }
                         sloped = true
                     }
-                    change.consume()
                     // ドラッグ開始時の矩形と累積オフセットを基準にする:
                     // 1フレーム内に複数イベントが届いても差分を失わず、丸めも合計に1回だけ。
+                    // positionChange() は消費済みの変更では Zero を返すため、消費前に
+                    // 差分を取得する。
                     val delta = change.positionChange()
+                    change.consume()
                     accX += delta.x
                     accY += delta.y
                     // 画面px → ソースpx（scale はソース1pxあたりの画面px）
