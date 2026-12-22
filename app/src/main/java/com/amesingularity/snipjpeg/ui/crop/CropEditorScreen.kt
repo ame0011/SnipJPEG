@@ -244,6 +244,10 @@ fun CropEditorScreen(
     val sheetState = rememberBottomSheetScaffoldState()
     val scope = rememberCoroutineScope()
 
+    // グリッド表示（ルール・オブ・スリーズの 3×3 分割線）の状態。UI のみの設定で
+    // 切り抜き結果には影響しないため、この画面のオーバーレイ描画にのみ使用される。
+    var gridOverlay by rememberSaveable { mutableStateOf(false) }
+
     // predictive back:シート内容は戻るジェスチャー追従で下滑せ＋fade する
     val sheetSlide = remember { Animatable(0f) }
     val sheetAlpha = remember { Animatable(1f) }
@@ -450,6 +454,8 @@ fun CropEditorScreen(
                 CropSettingsPanel(
                     keepMetadata = keepMetadata,
                     onKeepMetadataChange = onKeepMetadataChange,
+                    gridOverlay = gridOverlay,
+                    onGridOverlayChange = { gridOverlay = it },
                 )
             }
         },
@@ -521,6 +527,19 @@ fun CropEditorScreen(
                         drawRect(color = scrimColor, topLeft = Offset(0f, b), size = Size(w, h - b))
                         drawRect(color = scrimColor, topLeft = Offset(0f, t), size = Size(l, b - t))
                         drawRect(color = scrimColor, topLeft = Offset(r, t), size = Size(w - r, b - t))
+                        // 切り抜き範囲内に 3×3 に分割するグリッド（ルール・オブ・スリーズ）
+                        if (gridOverlay) {
+                            val gridColor = Color.White.copy(alpha = 0.7f)
+                            val gridStroke = 1.dp.toPx()
+                            val cellW = (r - l) / 3f
+                            val cellH = (b - t) / 3f
+                            for (i in 1..2) {
+                                val x = l + cellW * i
+                                drawLine(gridColor, Offset(x, t), Offset(x, b), gridStroke)
+                                val y = t + cellH * i
+                                drawLine(gridColor, Offset(l, y), Offset(r, y), gridStroke)
+                            }
+                        }
                         // 枠線
                         drawRect(
                             color = borderColor,
@@ -679,20 +698,22 @@ private const val SheetRestAlpha = 0.5f
 /**
  * 設定セクション：アスペクト比ボタン（カスタム選択時は縦横入力欄が
  * スライドイン／スライドアウト）とスイッチ行。
- * 「メタデータ保持」は切り抜き結果（保存／共有）へ接続済み。その他は選択状態を
- * 保持するだけで切り抜き結果には影響しない（未実装）。
- * TODO: 各設定を実際の動作（比率拘束・グリッド描画・スナップ切替）へ接続する。
+ * 「メタデータ保持」は切り抜き結果（保存／共有）へ、「グリッド表示」は
+ * 切り抜き画面の 3×3 グリッドオーバーレイ描画へ接続済み。
+ * その他は選択状態を保持するだけで切り抜き結果には影響しない（未実装）。
+ * TODO: 各設定を実際の動作（比率拘束・スナップ切替）へ接続する。
  */
 @Composable
 private fun CropSettingsPanel(
     keepMetadata: Boolean,
     onKeepMetadataChange: (Boolean) -> Unit,
+    gridOverlay: Boolean,
+    onGridOverlayChange: (Boolean) -> Unit,
 ) {
     var aspectIndex by rememberSaveable { mutableStateOf(0) }
     // カスタム時の縦横入力値（プレースホルダー：保持のみ）
     var customHeight by rememberSaveable { mutableStateOf("") }
     var customWidth by rememberSaveable { mutableStateOf("") }
-    var gridOverlay by rememberSaveable { mutableStateOf(false) }
     var imcuSnap by rememberSaveable { mutableStateOf(true) }
     // 出入りアニメーションはテーマの Expressive motion scheme に従わせる
     val motionScheme = MaterialTheme.motionScheme
@@ -785,9 +806,11 @@ private fun CropSettingsPanel(
             }
         }
         Spacer(Modifier.height(8.dp))
-        SettingsSwitchRow(stringResource(R.string.settings_grid), gridOverlay) {
-            gridOverlay = it
-        }
+        SettingsSwitchRow(
+            stringResource(R.string.settings_grid),
+            gridOverlay,
+            onGridOverlayChange,
+        )
         SettingsSwitchRow(stringResource(R.string.settings_imcu_snap), imcuSnap) {
             imcuSnap = it
         }
