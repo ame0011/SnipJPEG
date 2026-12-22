@@ -491,7 +491,7 @@ fun CropEditorScreen(
                     aspectIndex = aspectIndex,
                     customHeight = customHeight,
                     customWidth = customWidth,
-                    aspectConstrained = constraint != null,
+                    aspectFixed = aspectIndex != 0,
                     onAspectChange = { index, height, width -> applyAspect(index, height, width) },
                 )
             }
@@ -837,8 +837,8 @@ private const val SheetRestAlpha = 0.5f
  * 切り抜き画面の 3×3 グリッドオーバーレイ描画へ、「アスペクト比」は
  * 切り抜き矩形の比率拘束へ接続済み（状態は [CropEditorScreen] が所有し、
  * 切替時の枠調整と元に戻すもそちらが担当する）。
- * 拘束が有効な間は、見出しとボタンの間に iMCU 整列による比率ずれの注記を
- * 表示する。
+ * 固定アスペクト比モード（オリジナル／カスタム）が選ばれている間は、
+ * 見出しとボタンの間に iMCU 整列による比率ずれの注記を表示する。
  */
 @Composable
 private fun CropSettingsPanel(
@@ -849,7 +849,7 @@ private fun CropSettingsPanel(
     aspectIndex: Int,
     customHeight: String,
     customWidth: String,
-    aspectConstrained: Boolean,
+    aspectFixed: Boolean,
     onAspectChange: (index: Int, height: String, width: String) -> Unit,
 ) {
     // 出入りアニメーションはテーマの Expressive motion scheme に従わせる
@@ -873,10 +873,11 @@ private fun CropSettingsPanel(
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(12.dp))
-            // iMCU 整列の注記:比率拘束が有効な間だけ表示する
+            // iMCU 整列の注記:固定アスペクト比モード（オリジナル／カスタム）が
+            // 選ばれている間だけ表示する
             // （カスタム入力欄と同じスライド＋縦展開＋フェードの出入りアニメーション）
             AnimatedVisibility(
-                visible = aspectConstrained,
+                visible = aspectFixed,
                 enter = slideInVertically(
                     animationSpec = motionScheme.defaultSpatialSpec(),
                 ) { -it } +
