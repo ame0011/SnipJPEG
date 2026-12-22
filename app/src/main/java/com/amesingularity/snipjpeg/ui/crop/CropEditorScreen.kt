@@ -701,7 +701,7 @@ private const val SheetRestAlpha = 0.5f
  * 「メタデータ保持」は切り抜き結果（保存／共有）へ、「グリッド表示」は
  * 切り抜き画面の 3×3 グリッドオーバーレイ描画へ接続済み。
  * その他は選択状態を保持するだけで切り抜き結果には影響しない（未実装）。
- * TODO: 各設定を実際の動作（比率拘束・スナップ切替）へ接続する。
+ * TODO: 各設定を実際の動作（比率拘束）へ接続する。
  */
 @Composable
 private fun CropSettingsPanel(
@@ -714,7 +714,6 @@ private fun CropSettingsPanel(
     // カスタム時の縦横入力値（プレースホルダー：保持のみ）
     var customHeight by rememberSaveable { mutableStateOf("") }
     var customWidth by rememberSaveable { mutableStateOf("") }
-    var imcuSnap by rememberSaveable { mutableStateOf(true) }
     // 出入りアニメーションはテーマの Expressive motion scheme に従わせる
     val motionScheme = MaterialTheme.motionScheme
 
@@ -811,9 +810,6 @@ private fun CropSettingsPanel(
             gridOverlay,
             onGridOverlayChange,
         )
-        SettingsSwitchRow(stringResource(R.string.settings_imcu_snap), imcuSnap) {
-            imcuSnap = it
-        }
         SettingsSwitchRow(stringResource(R.string.settings_keep_metadata), keepMetadata) {
             onKeepMetadataChange(it)
         }
