@@ -7,7 +7,11 @@ import android.graphics.Rect
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -71,10 +75,11 @@ internal fun parseRectCoords(raw: String?): IntArray? {
 }
 
 /**
- * プレビュー画面のルートラッパー：保存／共有フローとスナックバーの所有を担当する。
- * ソース情報は [SourceImageContent] 経由で読み込む（ヘッダ readInfo のみで軽量）。
+ * プレビュー画面のルートラッパー：保存／共有フロー、スナックバー、処理中オーバーレイの
+ * 所有を担当する。ソース情報は [SourceImageContent] 経由で読み込む（ヘッダ readInfo のみで軽量）。
  * crop 矩形・メタデータ保持設定・元のファイル名はナビゲーション引数由来のため、
  * プロセス死・回転からも復元できる。保存・共有後はこの画面に留まり、戻るで調整画面へ戻れる。
+ * 処理中は画面を少し暗くし、モフィング squircle アニメーションのオーバーレイを表示する。
  */
 @Composable
 fun CropPreviewRoute(
@@ -90,6 +95,10 @@ fun CropPreviewRoute(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var applying by remember { mutableStateOf(false) }
+
+    // オーバーレイの出入りアニメーション spec はテーマのモーションスキーマを参照するため
+    // composable 文脈でキャプチャする
+    val motionScheme = MaterialTheme.motionScheme
 
     // Configuration 変更に追従するよう、文字列は composition 中に解決しておく
     // （コルーチン内で LocalContext.current.getString を呼ばない）。
@@ -124,52 +133,65 @@ fun CropPreviewRoute(
             }
         }
 
-        CropPreviewScreen(
-            source = source,
-            displayName = displayName,
-            crop = crop,
-            onBack = onBack,
-            applying = applying,
-            onSave = {
-                if (!applying) {
-                    val needsStoragePermission =
-                        Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
-                            ContextCompat.checkSelfPermission(
-                                context,
+        Box(modifier = Modifier.fillMaxSize()) {
+            CropPreviewScreen(
+                source = source,
+                displayName = displayName,
+                crop = crop,
+                onBack = onBack,
+                applying = applying,
+                onSave = {
+                    if (!applying) {
+                        val needsStoragePermission =
+                            Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
+                                ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.WRITE_EXTERNAL_STORAGE,
+                                ) != PackageManager.PERMISSION_GRANTED
+                        if (needsStoragePermission) {
+                            // 許可ダイアログ中の多重タップを防ぐ（結果は launcher 側で処理）
+                            applying = true
+                            savePermissionLauncher.launch(
                                 Manifest.permission.WRITE_EXTERNAL_STORAGE,
-                            ) != PackageManager.PERMISSION_GRANTED
-                    if (needsStoragePermission) {
-                        // 許可ダイアログ中の多重タップを防ぐ（結果は launcher 側で処理）
-                        applying = true
-                        savePermissionLauncher.launch(
-                            Manifest.permission.WRITE_EXTERNAL_STORAGE,
-                        )
-                    } else {
-                        performSave()
-                    }
-                }
-            },
-            onShare = {
-                if (!applying) {
-                    applying = true
-                    scope.launch {
-                        val uri = vm.cropForShare(source, crop, keepMetadata)
-                        applying = false
-                        if (uri != null) {
-                            val share = Intent(Intent.ACTION_SEND).apply {
-                                type = "image/jpeg"
-                                putExtra(Intent.EXTRA_STREAM, uri)
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            }
-                            context.startActivity(Intent.createChooser(share, null))
+                            )
                         } else {
-                            snackbarHostState.showSnackbar(failedMessage)
+                            performSave()
                         }
                     }
-                }
-            },
-            snackbarHostState = snackbarHostState,
-        )
+                },
+                onShare = {
+                    if (!applying) {
+                        applying = true
+                        scope.launch {
+                            val uri = vm.cropForShare(source, crop, keepMetadata)
+                            applying = false
+                            if (uri != null) {
+                                val share = Intent(Intent.ACTION_SEND).apply {
+                                    type = "image/jpeg"
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(Intent.createChooser(share, null))
+                            } else {
+                                snackbarHostState.showSnackbar(failedMessage)
+                            }
+                        }
+                    }
+                },
+                snackbarHostState = snackbarHostState,
+            )
+
+            // 保存／共有の処理中：画面を少し暗く＋中央にモフィング squircle
+            // アニメーションのオーバーレイ（M3 Expressive 風）。保存と同じ処理
+            // フローのため共有中も表示する。オーバーレイはタッチを吸収する。
+            AnimatedVisibility(
+                visible = applying,
+                enter = fadeIn(animationSpec = motionScheme.fastEffectsSpec()),
+                exit = fadeOut(animationSpec = motionScheme.fastEffectsSpec()),
+            ) {
+                SavingOverlay()
+            }
+        }
     }
 }
 
