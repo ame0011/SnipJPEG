@@ -112,6 +112,7 @@ dependencies {
     implementation(libs.androidx.material3)
     implementation(libs.aboutlibraries.compose.m3)
     implementation(libs.coil.compose)
+    implementation(libs.konfetti.compose)
 
     debugImplementation(libs.androidx.ui.tooling)
 

@@ -60,7 +60,15 @@ import coil3.compose.rememberAsyncImagePainter
 import coil3.request.ImageRequest
 import com.amesingularity.snipjpeg.R
 import kotlinx.coroutines.launch
+import nl.dionsegijn.konfetti.compose.KonfettiView
+import nl.dionsegijn.konfetti.compose.rememberKonfettiState
+import nl.dionsegijn.konfetti.compose.rememberReduceMotion
+import nl.dionsegijn.konfetti.core.Angle
+import nl.dionsegijn.konfetti.core.Party
+import nl.dionsegijn.konfetti.core.Position
+import nl.dionsegijn.konfetti.core.emitter.Emitter
 import java.io.File
+import java.util.concurrent.TimeUnit
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -84,6 +92,8 @@ internal fun parseRectCoords(raw: String?): IntArray? {
  * crop 矩形・メタデータ保持設定・元のファイル名はナビゲーション引数由来のため、
  * プロセス死・回転からも復元できる。保存・共有後はこの画面に留まり、戻るで調整画面へ戻れる。
  * 処理中は画面を少し暗くし、モフィング squircle アニメーションのオーバーレイを表示する。
+ * 保存成功時は画面下左右の紙吹雪を上部中央へ発射する（システム設定の「アニメーションを
+ * 減らす」が有効な場合はスキップ）。
  */
 @Composable
 fun CropPreviewRoute(
@@ -99,6 +109,12 @@ fun CropPreviewRoute(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var applying by remember { mutableStateOf(false) }
+
+    // 保存成功時の紙吹雪：ここで生成した state を最前面の KonfettiView が描画し、
+    // start() で命令的に発火する。システム アクセビリティの「アニメーションを減らす」
+    // が有効なときは紙吹雪をスキップする。
+    val konfetti = rememberKonfettiState()
+    val reduceMotion = rememberReduceMotion()
 
     // オーバーレイの出入りアニメーション spec はテーマのモーションスキーマを参照するため
     // composable 文脈でキャプチャする
@@ -116,6 +132,10 @@ fun CropPreviewRoute(
             scope.launch {
                 val uri = vm.saveCrop(source, crop, keepMetadata)
                 applying = false
+                if (uri != null && !reduceMotion) {
+                    // 保存成功：下左右2か所から上部中央へ向かって紙吹雪を発射する
+                    konfetti.start(SaveCelebrationLeft, SaveCelebrationRight)
+                }
                 snackbarHostState.showSnackbar(
                     if (uri != null) savedMessage else failedMessage,
                 )
@@ -195,9 +215,42 @@ fun CropPreviewRoute(
             ) {
                 SavingOverlay()
             }
+
+            // 保存成功時の紙吹雪：最全面のフルスクリーンオーバーレイ。KonfettiView は
+            // Canvas 描画のみでポインタ入力を持たないため、下層の操作（保存ボタン等）を
+            // 阻害しない。
+            KonfettiView(
+                state = konfetti,
+                modifier = Modifier.fillMaxSize(),
+            )
         }
     }
 }
+
+// 保存成功時の紙吹雪：画面下左右の2「カノン」から上部中央へ収束させる。色は Konfetti
+// 定番のお祝いパレット。角度は Konfetti の規約（0°=右・時計回り）に従い、左は北東
+// （TOP+45°=315°）、右は北西（LEFT+45°=225°）へ発射する。
+private val SaveCelebrationColors = listOf(0xfce18a, 0xff726d, 0xf4306d, 0xb48def)
+
+private val SaveCelebrationLeft = Party(
+    position = Position.Relative(0.0, 1.0), // 左下
+    angle = Angle.TOP + 45,                 // 北東（上部中央へ）
+    spread = 55,
+    speed = 32f,
+    colors = SaveCelebrationColors,
+    timeToLive = 2_800,
+    emitter = Emitter(duration = 150, TimeUnit.MILLISECONDS).max(100),
+)
+
+private val SaveCelebrationRight = Party(
+    position = Position.Relative(1.0, 1.0), // 右下
+    angle = Angle.LEFT + 45,                // 北西（上部中央へ）
+    spread = 55,
+    speed = 32f,
+    colors = SaveCelebrationColors,
+    timeToLive = 2_800,
+    emitter = Emitter(duration = 150, TimeUnit.MILLISECONDS).max(100),
+)
 
 // 保存ボタンの角半径（dp）：静止時 24dp（= 48dp サイズの半円で完全な円、既定の
 // filledTonalShape と同じ外観）、タップ時は一瞬だけ 4dp まで角ばらせてから
