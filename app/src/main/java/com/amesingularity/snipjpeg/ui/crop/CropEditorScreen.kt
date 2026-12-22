@@ -16,7 +16,8 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -73,6 +74,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -214,10 +218,11 @@ fun CropEditorRoute(
 }
 
 /**
- * クロップエディタ：画像表示＋MCUスナップする切り抜き枠（移動＋4隅リサイズ）。
- * 枠をドラッグして調整（ドラッグ1ジェスチャ＝元に戻す／やり直しの1ステップ）し、
- * 右端の切り抜きボタンでプレビュー画面へ遷移する。crop 矩形の所有は呼び出し側
- * （[CropEditorRoute]）が担い、元に戻す／やり直しのスタックはここで所有する。
+ * クロップエディタ：画像表示＋MCUスナップする切り抜き枠（単指：移動＋4隅リサイズ、
+ * 2本指：ピンチ拡縮＋並進）。枠をドラッグして調整（1ドラッグジェスチャ＝元に戻す／
+ * やり直しの1ステップ）し、右端の切り抜きボタンでプレビュー画面へ遷移する。
+ * crop 矩形の所有は呼び出し側（[CropEditorRoute]）が担い、元に戻す／やり直しの
+ * スタックはここで所有する。
  *
  * 下部バー（寸法・元に戻す／やり直し・切り抜き）と設定セクションはボトムシートに
  * 配置する。peek 状態では下部バーだけが見え、プルアップで設定セクションが現れる。
@@ -612,10 +617,17 @@ fun CropEditorScreen(
     }
 }
 
-/** 本体ドラッグ（移動）＋4隅ハンドル（リサイズ）。隅の対応付けは [OrientationMapper.sourceCornerFor]
- * で表示向きに変換し、そのソース corner の 2 辺を動かす。[constraint] が non-null の間は
- * 移動をスライドクランプ・リサイズを対角アンカー＋比率拘束で補正する（MCU スナップは
- * 呼び出し側で行い、ジェスチャ終了時は開始時矩形を [onGestureEnd] へ返す）。 */
+/** 単指：本体ドラッグ（移動）＋4隅ハンドル（リサイズ）、2本指：切り抜き枠の一様拡縮＋並進
+ * （ピンチ拡大縮小）。
+ *
+ * 単指フェーズは従来のドラッグの挙動を踏襲する：隅の対応付けは [OrientationMapper.sourceCornerFor]
+ * で表示向きに変換し、そのソース corner の 2 辺を動かす。[constraint] が non-null の間は移動を
+ * スライドクランプ・リサイズを対角アンカー＋比率拘束で補正する（MCU スナップは呼び出し側）。
+ *
+ * 2本目の指が降りるとピンチフェーズへ遷移する：その時点の矩形（スナップ済み）を、枠の中心を
+ * 基準に指間距離の比で拡縮し、セントロイドの移動量だけ並進する（[pinchScale]）。ピンチ中に
+ * 1本指が離脱するとジェスチャを終了し（履歴確定）、ドラッグ→ピンチの複合ジェスチャは元に戻す
+ * 1ステップとして数える。ジェスチャ終了時は開始時矩形を [onGestureEnd] へ返す。 */
 @Composable
 private fun CropGestureLayer(
     dispCrop: Rect,
@@ -638,39 +650,107 @@ private fun CropGestureLayer(
 
     Box(
         modifier = modifier.pointerInput(Unit) {
-            // ドラッグ開始時の crop と累積オフセットを基準にする:
-            // 1フレーム内に複数イベントが届いても差分を失わず、丸めも合計に1回だけ。
-            var mode = 0 // 0=本体, 1..4=表示空間の corner（TL/TR/BR/BL）
-            var startCrop = Rect()
-            var accX = 0f
-            var accY = 0f
-            detectDragGestures(
-                onDragStart = { pos ->
-                    val dc = dispCropState
-                    val s = scaleState
-                    val cl = dc.left * s
-                    val ct = dc.top * s
-                    val cr = dc.right * s
-                    val cb = dc.bottom * s
-                    mode = when {
-                        hypot(pos.x - cl, pos.y - ct) < handleRadiusPx -> 1
-                        hypot(pos.x - cr, pos.y - ct) < handleRadiusPx -> 2
-                        hypot(pos.x - cr, pos.y - cb) < handleRadiusPx -> 3
-                        hypot(pos.x - cl, pos.y - cb) < handleRadiusPx -> 4
-                        else -> 0
+            awaitEachGesture {
+                // PointerEvent はそのイベントに入力のあったポインタの変更のみ含むため、
+                // 押下中ポインタの集合と位置を自前で追跡する
+                val positions = mutableMapOf<PointerId, Offset>()
+                val down = awaitFirstDown(requireUnconsumed = false)
+                positions[down.id] = down.position
+
+                // 単指フェーズ：初回ダウン位置で隅ハンドルのヒットテストを行う
+                val dc = dispCropState
+                val s = scaleState
+                val cl = dc.left * s
+                val ct = dc.top * s
+                val cr = dc.right * s
+                val cb = dc.bottom * s
+                var mode = when {
+                    hypot(down.position.x - cl, down.position.y - ct) < handleRadiusPx -> 1
+                    hypot(down.position.x - cr, down.position.y - ct) < handleRadiusPx -> 2
+                    hypot(down.position.x - cr, down.position.y - cb) < handleRadiusPx -> 3
+                    hypot(down.position.x - cl, down.position.y - cb) < handleRadiusPx -> 4
+                    else -> 0
+                }
+                // ジェスチャ開始時の矩形と累積オフセット（ドラッグ蓄積・履歴確定の基準）
+                val startCrop = cropState
+                var lastRaw: Rect? = null
+                var accX = 0f
+                var accY = 0f
+                var sloped = false
+                var pinching = false
+                val slop = viewConfiguration.touchSlop
+
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Main)
+                    for (change in event.changes) {
+                        if (change.pressed) positions[change.id] = change.position
+                        else positions.remove(change.id)
                     }
-                    startCrop = cropState
-                    accX = 0f
-                    accY = 0f
-                },
-                onDrag = { change, amount ->
+                    if (positions.isEmpty()) break
+
+                    if (positions.size >= 2) {
+                        // --- ピンチフェーズへ遷移（2本目の指が降下）---
+                        // 基準矩形：直前にドラッグしていた場合は最終計算矩形のスナップ済み版
+                        // （再 composition 前のため cropState が 1 フレーム古いことがある）、
+                        // それ以外は現在の crop
+                        val base = lastRaw?.let { snapAndClamp(sourceState, it) } ?: cropState
+                        val pts = positions.values.toList()
+                        val d0 = hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y)
+                        val c0x = (pts[0].x + pts[1].x) / 2f
+                        val c0y = (pts[0].y + pts[1].y) / 2f
+                        event.changes.forEach { it.consume() }
+                        pinching = true
+
+                        while (true) {
+                            val e = awaitPointerEvent(PointerEventPass.Main)
+                            for (change in e.changes) {
+                                if (change.pressed) positions[change.id] = change.position
+                                else positions.remove(change.id)
+                            }
+                            // 1本指が離脱 → ジェスチャ終了（履歴確定）
+                            if (positions.size < 2) break
+                            e.changes.forEach { it.consume() }
+                            val q = positions.values.toList()
+                            // 累積拡縮＝現在指間距離 / 初期指間距離、並進＝セントロイド移動
+                            // （画面px → ソースpx）
+                            val f = hypot(q[0].x - q[1].x, q[0].y - q[1].y) / d0
+                            val sp = scaleState
+                            val (tdx, tdy) = OrientationMapper.deltaToSource(
+                                ((q[0].x + q[1].x) / 2f - c0x) / sp,
+                                ((q[0].y + q[1].y) / 2f - c0y) / sp,
+                                sourceState.orientation,
+                            )
+                            onCropChangedState(
+                                pinchScale(sourceState, base, f, tdx, tdy, constraintState),
+                            )
+                        }
+                        break
+                    }
+
+                    // --- 単指ドラッグ：最初の指のみ追跡（離脱したらドラッグ終了）---
+                    val change = event.changes.firstOrNull { it.id == down.id && it.pressed }
+                    if (change == null) break
+                    if (!sloped) {
+                        // タッチスロップ未満では消費しない（detectDragGestures と同じ挙動）
+                        if (hypot(
+                                change.position.x - down.position.x,
+                                change.position.y - down.position.y,
+                            ) <= slop
+                        ) {
+                            continue
+                        }
+                        sloped = true
+                    }
                     change.consume()
-                    accX += amount.x
-                    accY += amount.y
+                    // ドラッグ開始時の矩形と累積オフセットを基準にする:
+                    // 1フレーム内に複数イベントが届いても差分を失わず、丸めも合計に1回だけ。
+                    val delta = change.positionChange()
+                    accX += delta.x
+                    accY += delta.y
                     // 画面px → ソースpx（scale はソース1pxあたりの画面px）
-                    val s = scaleState
+                    val sp = scaleState
                     val (sdx, sdy) = OrientationMapper.deltaToSource(
-                        accX / s, accY / s, sourceState.orientation,
+                        accX / sp, accY / sp, sourceState.orientation,
                     )
                     val si = sdx.roundToInt()
                     val sj = sdy.roundToInt()
@@ -681,7 +761,7 @@ private fun CropGestureLayer(
                     val corner =
                         if (mode == 0) 0
                         else OrientationMapper.sourceCornerFor(sourceState.orientation, mode)
-                    val next = when (corner) {
+                    val raw = when (corner) {
                         1 -> Rect(c.left + si, c.top + sj, c.right, c.bottom) // TL
                         2 -> Rect(c.left, c.top + sj, c.right + si, c.bottom) // TR
                         3 -> Rect(c.left, c.top, c.right + si, c.bottom + sj) // BR
@@ -693,18 +773,19 @@ private fun CropGestureLayer(
                     // アスペクト比拘束: 移動は端接触時の比率の歪みを防ぐスライドクランプ、
                     // 隅リサイズは対角アンカー固定＋比率拘束（AspectRatio.kt の純粋関数）
                     val con = constraintState
-                    onCropChangedState(
-                        when {
-                            con == null -> next
-                            mode == 0 -> constrainMove(sourceState, next)
-                            else -> constrainResize(sourceState, next, corner, con)
-                        },
-                    )
-                },
-                // 終了（キャンセル含む）: 開始時矩形を履歴確定の合図として返す。
-                onDragEnd = { onGestureEndState(startCrop) },
-                onDragCancel = { onGestureEndState(startCrop) },
-            )
+                    val next = when {
+                        con == null -> raw
+                        mode == 0 -> constrainMove(sourceState, raw)
+                        else -> constrainResize(sourceState, raw, corner, con)
+                    }
+                    lastRaw = next
+                    onCropChangedState(next)
+                }
+
+                // 終了（キャンセル含む）: ドラッグまたはピンチが発生した場合のみ、開始時
+                // 矩形を履歴確定の合図として返す
+                if (sloped || pinching) onGestureEndState(startCrop)
+            }
         },
     )
 }
