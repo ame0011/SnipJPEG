@@ -9,6 +9,23 @@ import android.graphics.Rect
  */
 object OrientationMapper {
 
+    /**
+     * 表示空間の corner がソースピクセル空間のどの corner に対応するかの表。
+     * 行は orientation 1..8、列は mode 1..4（表示 corner: 1=TL, 2=TR, 3=BR, 4=BL）。
+     * 値はソース corner（1=TL, 2=TR, 3=BR, 4=BL）。
+     * 各 orientation で [toDisplayCoords] の corner 写像と整合すること（微細矩形で照合）。
+     */
+    private val SOURCE_CORNERS = arrayOf(
+        intArrayOf(1, 2, 3, 4), // 1
+        intArrayOf(2, 1, 4, 3), // 2
+        intArrayOf(3, 4, 1, 2), // 3
+        intArrayOf(4, 3, 2, 1), // 4
+        intArrayOf(1, 4, 3, 2), // 5
+        intArrayOf(4, 1, 2, 3), // 6
+        intArrayOf(3, 2, 1, 4), // 7
+        intArrayOf(2, 3, 4, 1), // 8
+    )
+
     /** ソースサイズに対する表示サイズ。orientation 5-8 では幅と高さが入れ替わる。 */
     fun displaySize(srcW: Int, srcH: Int, orientation: Int): Pair<Int, Int> =
         if (orientation in 5..8) srcH to srcW else srcW to srcH
@@ -42,6 +59,18 @@ object OrientationMapper {
             else -> intArrayOf(left, top, right, bottom) // 1 / fallback
         }
     }
+
+    /**
+     * 表示空間の corner がソースピクセル空間のどの corner に対応するかを返す。
+     * 隅ハンドルのリサイズでは、ドラッグ中の表示 corner に対応するソース corner の
+     * 2 辺（その corner に接する辺）を動かすために使う。
+     *
+     * @param mode 表示 corner: 1=TL, 2=TR, 3=BR, 4=BL。
+     * @return ソース corner: 1=TL, 2=TR, 3=BR, 4=BL。orientation が 1..8 以外は
+     *     [toDisplayCoords] と同じく恒等写像。
+     */
+    fun sourceCornerFor(orientation: Int, mode: Int): Int =
+        if (orientation in 1..8) SOURCE_CORNERS[orientation - 1][mode - 1] else mode
 
     /** 表示空間の drag 量 → ソースピクセル空間の drag 量。 */
     fun deltaToSource(

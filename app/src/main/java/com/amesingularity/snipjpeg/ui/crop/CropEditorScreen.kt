@@ -579,7 +579,8 @@ fun CropEditorScreen(
     }
 }
 
-/** 本体ドラッグ（移動）＋4隅ハンドル（リサイズ）。source 空間で MCU スナップは呼び出し側で行い、
+/** 本体ドラッグ（移動）＋4隅ハンドル（リサイズ）。隅の対応付けは [OrientationMapper.sourceCornerFor]
+ * で表示向きに変換し、そのソース corner の 2 辺を動かす。MCU スナップは呼び出し側で行い、
  * ジェスチャ終了時は開始時矩形を [onGestureEnd] へ返す（元に戻す履歴の確定に使用）。 */
 @Composable
 private fun CropGestureLayer(
@@ -603,7 +604,7 @@ private fun CropGestureLayer(
         modifier = modifier.pointerInput(Unit) {
             // ドラッグ開始時の crop と累積オフセットを基準にする:
             // 1フレーム内に複数イベントが届いても差分を失わず、丸めも合計に1回だけ。
-            var mode = 0 // 0=本体, 1=TL, 2=TR, 3=BR, 4=BL
+            var mode = 0 // 0=本体, 1..4=表示空間の corner（TL/TR/BR/BL）
             var startCrop = Rect()
             var accX = 0f
             var accY = 0f
@@ -638,11 +639,17 @@ private fun CropGestureLayer(
                     val si = sdx.roundToInt()
                     val sj = sdy.roundToInt()
                     val c = startCrop
-                    val next = when (mode) {
-                        1 -> Rect(c.left + si, c.top + sj, c.right, c.bottom)
-                        2 -> Rect(c.left, c.top + sj, c.right + si, c.bottom)
-                        3 -> Rect(c.left, c.top, c.right + si, c.bottom + sj)
-                        4 -> Rect(c.left + si, c.top, c.right, c.bottom + sj)
+                    // ドラッグ中の表示 corner に対応するソース corner は orientation で変わる。
+                    // リサイズはその corner に接する 2 本のソース辺を動かし、本体ドラッグ
+                    // （mode 0）は矩形全体を並進する。
+                    val corner =
+                        if (mode == 0) 0
+                        else OrientationMapper.sourceCornerFor(sourceState.orientation, mode)
+                    val next = when (corner) {
+                        1 -> Rect(c.left + si, c.top + sj, c.right, c.bottom) // TL
+                        2 -> Rect(c.left, c.top + sj, c.right + si, c.bottom) // TR
+                        3 -> Rect(c.left, c.top, c.right + si, c.bottom + sj) // BR
+                        4 -> Rect(c.left + si, c.top, c.right, c.bottom + sj) // BL
                         else -> Rect(
                             c.left + si, c.top + sj, c.right + si, c.bottom + sj,
                         )
