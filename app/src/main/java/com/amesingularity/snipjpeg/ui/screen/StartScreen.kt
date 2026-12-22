@@ -46,7 +46,7 @@ import com.amesingularity.snipjpeg.ui.shape.SquircleShape
  * 画像の読み込みが成功すると StartRoute を離れ、エディタへ遷移する。
  */
 @Composable
-fun StartRoute(onImageReady: (String) -> Unit, onAbout: () -> Unit) {
+fun StartRoute(onImageReady: (ReadyImage) -> Unit, onAbout: () -> Unit) {
     val vm: StartViewModel = viewModel()
     val errorMessage by vm.errorMessage.collectAsStateWithLifecycle()
     val largeImageWarning by vm.confirmLoad.collectAsStateWithLifecycle()

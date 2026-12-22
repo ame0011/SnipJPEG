@@ -4,6 +4,7 @@ import android.graphics.Rect
 import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.PredictiveBackHandler
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -84,6 +85,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
@@ -144,6 +146,31 @@ internal fun LoadingPlaceholder() {
 }
 
 /**
+ * クロップ／プレビュー両画面の TopAppBar タイトル共通コンポーネント：
+ * 主タイトル＋その下に小さな元のファイル名。ファイル名が取得できない場合は
+ * サブタイトルを非表示にする。長い名前は中央省略で拡張子が見えるようにする
+ * （ファイル種の判別にも役立つ）。
+ */
+@Composable
+internal fun CropTopBarTitle(
+    @StringRes titleRes: Int,
+    displayName: String?,
+) {
+    Column {
+        Text(text = stringResource(titleRes))
+        if (!displayName.isNullOrBlank()) {
+            Text(
+                text = displayName,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.MiddleEllipsis,
+            )
+        }
+    }
+}
+
+/**
  * ルートラッパー：crop 矩形とメタデータ保持設定の所有（rememberSaveable）と、
  * 切り抜きボタン押下時のナビゲーション引数渡しが担当する。保存／共有はプレビュー画面側で行う。
  *
@@ -154,6 +181,7 @@ internal fun LoadingPlaceholder() {
 @Composable
 fun CropEditorRoute(
     sourcePath: String,
+    displayName: String?,
     onBack: () -> Unit,
     onPreview: (Rect, Boolean) -> Unit,
 ) {
@@ -171,6 +199,7 @@ fun CropEditorRoute(
         if (c != null) {
             CropEditorScreen(
                 source = source,
+                displayName = displayName,
                 crop = c,
                 keepMetadata = keepMetadata,
                 onKeepMetadataChange = { keepMetadata = it },
@@ -198,6 +227,7 @@ fun CropEditorRoute(
 @Composable
 fun CropEditorScreen(
     source: SourceImage,
+    displayName: String?,
     crop: Rect,
     keepMetadata: Boolean,
     onKeepMetadataChange: (Boolean) -> Unit,
@@ -312,7 +342,7 @@ fun CropEditorScreen(
         sheetContainerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text(text = stringResource(R.string.title_crop)) },
+                title = { CropTopBarTitle(R.string.title_crop, displayName) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(

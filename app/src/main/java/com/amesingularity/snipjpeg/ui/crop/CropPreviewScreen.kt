@@ -73,12 +73,13 @@ internal fun parseRectCoords(raw: String?): IntArray? {
 /**
  * プレビュー画面のルートラッパー：保存／共有フローとスナックバーの所有を担当する。
  * ソース情報は [SourceImageContent] 経由で読み込む（ヘッダ readInfo のみで軽量）。
- * crop 矩形とメタデータ保持設定はナビゲーション引数由来のため、プロセス死・回転からも
- * 復元できる。保存・共有後はこの画面に留まり、戻るで調整画面へ戻れる。
+ * crop 矩形・メタデータ保持設定・元のファイル名はナビゲーション引数由来のため、
+ * プロセス死・回転からも復元できる。保存・共有後はこの画面に留まり、戻るで調整画面へ戻れる。
  */
 @Composable
 fun CropPreviewRoute(
     sourcePath: String,
+    displayName: String?,
     crop: Rect,
     keepMetadata: Boolean,
     onBack: () -> Unit,
@@ -125,6 +126,7 @@ fun CropPreviewRoute(
 
         CropPreviewScreen(
             source = source,
+            displayName = displayName,
             crop = crop,
             onBack = onBack,
             applying = applying,
@@ -179,6 +181,7 @@ fun CropPreviewRoute(
 @Composable
 fun CropPreviewScreen(
     source: SourceImage,
+    displayName: String?,
     crop: Rect,
     onBack: () -> Unit,
     applying: Boolean,
@@ -195,7 +198,7 @@ fun CropPreviewScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(text = stringResource(R.string.title_preview)) },
+                title = { CropTopBarTitle(R.string.title_preview, displayName) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(

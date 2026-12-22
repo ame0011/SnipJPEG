@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -28,10 +29,21 @@ import java.io.File
  * 非 null の間 StartScreen がダイアログを表示し、エディタへの遷移を保留する。
  */
 data class LargeImageWarning(
-    val path: String,      // 保留中のキャッシュパス（確認時にエディタへ送る）
+    val path: String,          // 保留中のキャッシュパス（確認時にエディタへ送る）
+    val displayName: String?,  // 元のファイル名（エディタ表示用、取得できなければ null）
     val width: Int,
     val height: Int,
-    val estimatedMB: Int,  // ネイティブ側の係数メモリ推定値（MB）
+    val estimatedMB: Int,      // ネイティブ側の係数メモリ推定値（MB）
+)
+
+/**
+ * 画像読み込み成功時の単発イベントペイロード（ナビゲーション用）。
+ * [displayName] は選択 Uri の DISPLAY_NAME から得た元のファイル名
+ * （取得できなければ null）。
+ */
+data class ReadyImage(
+    val path: String,
+    val displayName: String?,
 )
 
 /**
@@ -50,8 +62,8 @@ class StartViewModel(app: Application) : AndroidViewModel(app) {
         _errorMessage.value = null
     }
 
-    /** 読み込み成功時のキャッシュ内パスを送る単発イベント（ナビゲーション用）。 */
-    private val _imageReady = Channel<String>(Channel.BUFFERED)
+    /** 読み込み成功時のキャッシュ内パス＋元のファイル名を送る単発イベント（ナビゲーション用）。 */
+    private val _imageReady = Channel<ReadyImage>(Channel.BUFFERED)
     val imageReady = _imageReady.receiveAsFlow()
 
     /** 画像選択後のコピー・ヘッダ読み込み中か（UI のローディング表示用）。 */
@@ -87,6 +99,10 @@ class StartViewModel(app: Application) : AndroidViewModel(app) {
                     // 古い選択や前回異常終了で残ったソースキャッシュを一掃してからコピーする
                     withContext(Dispatchers.IO) { purgeSources() }
                     ensureActive()
+
+                    // 元のファイル名（DISPLAY_NAME）：エディタ／プレビューのトップバー表示用。
+                    // 取得できなければ null（画面側ではサブタイトル非表示）。
+                    val displayName = withContext(Dispatchers.IO) { queryDisplayName(uri) }
 
                     val copiedOk = withContext(Dispatchers.IO) {
                         copiedPath = copyToCache(uri)
@@ -124,12 +140,13 @@ class StartViewModel(app: Application) : AndroidViewModel(app) {
                     ensureActive()
                     if (info[7].toLong() > budgetMB) {
                         Log.w(TAG, "large image needs confirmation: $copied ${info[0]}x${info[1]} ~${info[7]}MB")
-                        _confirmLoad.value = LargeImageWarning(copied, info[0], info[1], info[7])
+                        _confirmLoad.value =
+                            LargeImageWarning(copied, displayName, info[0], info[1], info[7])
                         handedOff = true
                         return@launch
                     }
                     Log.i(TAG, "source ready: $copied info=${info.joinToString()}")
-                    _imageReady.send(copied)
+                    _imageReady.send(ReadyImage(copied, displayName))
                     handedOff = true
                 } finally {
                     // エディタへ引き継がなかったコピーは失敗・キャンセル時に残留させない
@@ -146,7 +163,7 @@ class StartViewModel(app: Application) : AndroidViewModel(app) {
     fun confirmLargeLoad() {
         val warning = _confirmLoad.value ?: return
         _confirmLoad.value = null
-        if (_imageReady.trySend(warning.path).isFailure) {
+        if (_imageReady.trySend(ReadyImage(warning.path, warning.displayName)).isFailure) {
             deleteCached(warning.path)
         }
     }
@@ -162,6 +179,18 @@ class StartViewModel(app: Application) : AndroidViewModel(app) {
         _confirmLoad.value?.let { deleteCached(it.path) }
         _confirmLoad.value = null
         super.onCleared()
+    }
+
+    /** 選択 Uri から元のファイル名（DISPLAY_NAME）を照会する。失敗・取得不能時は null。 */
+    private fun queryDisplayName(uri: Uri): String? = try {
+        getApplication<Application>().contentResolver
+            .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getString(0) else null }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (t: Throwable) {
+        Log.w(TAG, "queryDisplayName failed for $uri", t)
+        null
     }
 
     /** 選択 Uri をキャッシュへコピーする。途中キャンセル・失敗時は書きかけファイルを削除する。 */
