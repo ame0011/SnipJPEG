@@ -16,9 +16,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -282,6 +282,19 @@ fun CropPreviewScreen(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    // IconButton はアイコンを 48dp タッチターゲットの先頭から 12dp 内側に
+                    // 描画する（24dp アイコンが 40dp コンテナ内中央、さらにコンテナが
+                    // ターゲット内中央）。オフセットしてアイコンをコンテンツ余白に揃える。
+                    IconButton(
+                        onClick = onShare,
+                        enabled = !applying,
+                        modifier = Modifier.offset(x = (-12).dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_share),
+                            contentDescription = stringResource(R.string.share),
+                        )
+                    }
                     Spacer(Modifier.weight(1f))
                     FilledTonalButton(
                         onClick = onSave,
@@ -292,18 +305,6 @@ fun CropPreviewScreen(
                         Icon(
                             painter = painterResource(R.drawable.ic_save),
                             contentDescription = stringResource(R.string.save),
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    FilledTonalButton(
-                        onClick = onShare,
-                        enabled = !applying,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_share),
-                            contentDescription = stringResource(R.string.share),
                         )
                     }
                 }
