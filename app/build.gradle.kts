@@ -115,6 +115,7 @@ dependencies {
     implementation(libs.konfetti.compose)
 
     debugImplementation(libs.androidx.ui.tooling)
+    debugImplementation(libs.leakcanary.android)
 
     testImplementation(libs.junit)
 

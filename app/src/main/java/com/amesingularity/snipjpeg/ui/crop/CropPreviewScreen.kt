@@ -230,15 +230,22 @@ fun CropPreviewRoute(
 // 保存成功時の紙吹雪：画面下左右の2「カノン」から上部中央へ収束させる。色は Konfetti
 // 定番のお祝いパレット。角度は Konfetti の規約（0°=右・時計回り）に従い、左は北東
 // （TOP+45°=315°）、右は北西（LEFT+45°=225°）へ発射する。
+//
+// 到達高さは概ね speed × sin(角度) × 画面密度 / (1 - damping) で決まる（重力は
+// mass 4〜6 に対する 0.02/フレームと微弱）。maxSpeed のデフォルト 0f は速度を
+// [0, speed] にランダム化して平均到達고를半分にするため必ず明示する。damping を
+// 1 に近い値にすると momentum が長く保持され、より高く届く。
 private val SaveCelebrationColors = listOf(0xfce18a, 0xff726d, 0xf4306d, 0xb48def)
 
 private val SaveCelebrationLeft = Party(
     position = Position.Relative(0.0, 1.0), // 左下
     angle = Angle.TOP + 45,                 // 北東（上部中央へ）
     spread = 55,
-    speed = 32f,
+    speed = 50f,
+    maxSpeed = 70f,
+    damping = 0.94f,
     colors = SaveCelebrationColors,
-    timeToLive = 2_800,
+    timeToLive = 3_200,
     emitter = Emitter(duration = 150, TimeUnit.MILLISECONDS).max(100),
 )
 
@@ -246,9 +253,11 @@ private val SaveCelebrationRight = Party(
     position = Position.Relative(1.0, 1.0), // 右下
     angle = Angle.LEFT + 45,                // 北西（上部中央へ）
     spread = 55,
-    speed = 32f,
+    speed = 50f,
+    maxSpeed = 70f,
+    damping = 0.94f,
     colors = SaveCelebrationColors,
-    timeToLive = 2_800,
+    timeToLive = 3_200,
     emitter = Emitter(duration = 150, TimeUnit.MILLISECONDS).max(100),
 )
 
