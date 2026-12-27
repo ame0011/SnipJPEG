@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.amesingularity.snipjpeg.R
+import nl.dionsegijn.konfetti.compose.rememberReduceMotion
 import com.amesingularity.snipjpeg.ui.shape.squirclePath
 
 /** オーバーレイの scrim（画面全体を少し暗くする）のアルファ値。 */
@@ -95,7 +96,55 @@ internal fun SavingOverlay() {
             },
         contentAlignment = Alignment.Center,
     ) {
-        MorphingScissors(containerColor = containerColor, iconColor = iconColor)
+        if (rememberReduceMotion()) {
+            ScissorsBlob(
+                containerColor = containerColor,
+                iconColor = iconColor,
+                exponent = 4.0,
+                containerScale = 1f,
+                iconScale = 1f,
+                rotation = 0f,
+            )
+        } else {
+            MorphingScissors(containerColor = containerColor, iconColor = iconColor)
+        }
+    }
+}
+
+/** squircle（[containerColor] で塗り）と中央のはさみアイコンを描く共通 component。 */
+@Composable
+private fun ScissorsBlob(
+    containerColor: Color,
+    iconColor: Color,
+    exponent: Double,
+    containerScale: Float,
+    iconScale: Float,
+    rotation: Float,
+) {
+    Box(
+        modifier = Modifier
+            .size(BlobSize)
+            .graphicsLayer {
+                scaleX = containerScale
+                scaleY = containerScale
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawPath(path = squirclePath(size, exponent), color = containerColor)
+        }
+        Icon(
+            painter = painterResource(R.drawable.ic_scissors),
+            contentDescription = null,
+            tint = iconColor,
+            modifier = Modifier
+                .size(IconSize)
+                .graphicsLayer {
+                    scaleX = iconScale
+                    scaleY = iconScale
+                    rotationZ = rotation
+                },
+        )
     }
 }
 
@@ -147,30 +196,12 @@ private fun MorphingScissors(containerColor: Color, iconColor: Color) {
         label = "snip",
     )
 
-    Box(
-        modifier = Modifier
-            .size(BlobSize)
-            .graphicsLayer {
-                scaleX = popScale.value
-                scaleY = popScale.value
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        // 毎フレームモフィングする squircle を描き直す（指数は draw 時に snapshot state として読む）
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawPath(path = squirclePath(size, exponent.toDouble()), color = containerColor)
-        }
-        Icon(
-            painter = painterResource(R.drawable.ic_scissors),
-            contentDescription = null,
-            tint = iconColor,
-            modifier = Modifier
-                .size(IconSize)
-                .graphicsLayer {
-                    scaleX = breath
-                    scaleY = breath
-                    rotationZ = snip
-                },
-        )
-    }
+    ScissorsBlob(
+        containerColor = containerColor,
+        iconColor = iconColor,
+        exponent = exponent.toDouble(),
+        containerScale = popScale.value,
+        iconScale = breath,
+        rotation = snip,
+    )
 }

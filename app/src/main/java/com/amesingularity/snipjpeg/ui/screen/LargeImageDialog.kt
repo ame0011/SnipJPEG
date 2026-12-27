@@ -25,6 +25,7 @@ import androidx.navigationevent.OnBackInvokedDefaultInput
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import com.amesingularity.snipjpeg.R
 import kotlinx.coroutines.CancellationException
+import nl.dionsegijn.konfetti.compose.rememberReduceMotion
 import kotlinx.coroutines.launch
 
 /**
@@ -48,16 +49,22 @@ fun LargeImageDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val reduceMotion = rememberReduceMotion()
     // カードの scale：出現時 DialogEnterScale → 1f、predictive back は 1f → DialogRestScale（全閉）
-    val cardScale = remember { Animatable(DialogEnterScale) }
+    val cardScale = remember { Animatable(if (reduceMotion) 1f else DialogEnterScale) }
     // カードの fade：出現時 0f → 1f、predictive back は 1f → 0f
-    val cardAlpha = remember { Animatable(0f) }
+    val cardAlpha = remember { Animatable(if (reduceMotion) 1f else 0f) }
     // 出現アニメーションは Expressive scheme に従う（callback は非 composable のため
     // composable 文脈でキャプチャする）
     val motionScheme = MaterialTheme.motionScheme
-    LaunchedEffect(Unit) {
-        launch { cardScale.animateTo(1f, motionScheme.defaultSpatialSpec()) }
-        launch { cardAlpha.animateTo(1f, motionScheme.defaultEffectsSpec()) }
+    LaunchedEffect(reduceMotion) {
+        if (reduceMotion) {
+            cardScale.snapTo(1f)
+            cardAlpha.snapTo(1f)
+        } else {
+            launch { cardScale.animateTo(1f, motionScheme.defaultSpatialSpec()) }
+            launch { cardAlpha.animateTo(1f, motionScheme.defaultEffectsSpec()) }
+        }
     }
 
     AlertDialog(
@@ -70,7 +77,7 @@ fun LargeImageDialog(
         title = {
             // predictive back のブリッジは dialog ウィンドウの composition 内
             // （LocalView が dialog ウィンドウの view になる場所）で解決する必要がある
-            PredictiveBackBridge(cardScale, cardAlpha, onDismiss)
+            PredictiveBackBridge(cardScale, cardAlpha, onDismiss, reduceMotion)
             Text(text = stringResource(R.string.dialog_large_title))
         },
         text = {
@@ -109,6 +116,7 @@ private fun PredictiveBackBridge(
     cardScale: Animatable<Float, AnimationVector1D>,
     cardAlpha: Animatable<Float, AnimationVector1D>,
     onDismiss: () -> Unit,
+    reduceMotion: Boolean,
 ) {
     // PredictiveBackHandler のコールバックは非 composable のため、
     // モーションスキーマは composable 文脈でキャプチャする
@@ -146,16 +154,26 @@ private fun PredictiveBackBridge(
         PredictiveBackHandler(enabled = true) { progress ->
             try {
                 progress.collect { event ->
-                    val p = event.progress
-                    cardScale.snapTo(lerp(1f, DialogRestScale, p))
-                    cardAlpha.snapTo(lerp(1f, 0f, p))
+                    if (reduceMotion) {
+                        cardScale.snapTo(1f)
+                        cardAlpha.snapTo(1f)
+                    } else {
+                        val p = event.progress
+                        cardScale.snapTo(lerp(1f, DialogRestScale, p))
+                        cardAlpha.snapTo(lerp(1f, 0f, p))
+                    }
                 }
                 // ジェスチャー完了 → dismiss
                 onDismiss()
             } catch (e: CancellationException) {
-                // ジェスチャーキャンセル → Expressive scheme の spec で元へ戻す
-                cardScale.animateTo(1f, motionScheme.defaultSpatialSpec())
-                cardAlpha.animateTo(1f, motionScheme.defaultEffectsSpec())
+                // ジェスチャーキャンセル → 元へ戻す
+                if (reduceMotion) {
+                    cardScale.snapTo(1f)
+                    cardAlpha.snapTo(1f)
+                } else {
+                    cardScale.animateTo(1f, motionScheme.defaultSpatialSpec())
+                    cardAlpha.animateTo(1f, motionScheme.defaultEffectsSpec())
+                }
             }
         }
     }

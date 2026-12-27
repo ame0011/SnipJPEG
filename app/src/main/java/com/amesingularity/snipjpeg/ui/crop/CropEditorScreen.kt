@@ -6,8 +6,11 @@ import android.widget.Toast
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -97,6 +100,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import com.amesingularity.snipjpeg.R
+import nl.dionsegijn.konfetti.compose.rememberReduceMotion
 import com.amesingularity.snipjpeg.ui.util.autoMirrored
 import java.io.File
 import kotlin.math.hypot
@@ -244,6 +248,7 @@ fun CropEditorScreen(
     // PredictiveBackHandler のコールバックは非 composable のため、
     // モーションスキーマは composable 文脈でキャプチャする
     val motionScheme = MaterialTheme.motionScheme
+    val reduceMotion = rememberReduceMotion()
 
     // ボトムシート状態:トップバーの設定アイコンから expand() で展開する
     val sheetState = rememberBottomSheetScaffoldState()
@@ -278,20 +283,35 @@ fun CropEditorScreen(
     ) { progress ->
         try {
             progress.collect { event ->
-                val p = event.progress
-                sheetSlide.snapTo(lerp(0f, slideTravelPx, p))
-                sheetAlpha.snapTo(lerp(1f, SheetRestAlpha, p))
+                if (reduceMotion) {
+                    sheetSlide.snapTo(0f)
+                    sheetAlpha.snapTo(1f)
+                } else {
+                    val p = event.progress
+                    sheetSlide.snapTo(lerp(0f, slideTravelPx, p))
+                    sheetAlpha.snapTo(lerp(1f, SheetRestAlpha, p))
+                }
             }
             // 戻るジェスチャー／ボタン完了 → 原状復元してからシートを畳む
             scope.launch {
-                sheetSlide.animateTo(0f, motionScheme.defaultSpatialSpec())
-                sheetAlpha.animateTo(1f, motionScheme.defaultEffectsSpec())
+                if (reduceMotion) {
+                    sheetSlide.snapTo(0f)
+                    sheetAlpha.snapTo(1f)
+                } else {
+                    sheetSlide.animateTo(0f, motionScheme.defaultSpatialSpec())
+                    sheetAlpha.animateTo(1f, motionScheme.defaultEffectsSpec())
+                }
             }
             sheetState.bottomSheetState.partialExpand()
         } catch (_: CancellationException) {
-            // ジェスチャー途中キャンセル → Expressive scheme の spec で元の位置へ戻す
-            sheetSlide.animateTo(0f, motionScheme.defaultSpatialSpec())
-            sheetAlpha.animateTo(1f, motionScheme.defaultEffectsSpec())
+            // ジェスチャー途中キャンセル → 元の位置へ戻す
+            if (reduceMotion) {
+                sheetSlide.snapTo(0f)
+                sheetAlpha.snapTo(1f)
+            } else {
+                sheetSlide.animateTo(0f, motionScheme.defaultSpatialSpec())
+                sheetAlpha.animateTo(1f, motionScheme.defaultEffectsSpec())
+            }
         }
     }
 
@@ -854,6 +874,31 @@ private fun CropSettingsPanel(
 ) {
     // 出入りアニメーションはテーマの Expressive motion scheme に従わせる
     val motionScheme = MaterialTheme.motionScheme
+    val reduceMotion = rememberReduceMotion()
+    val enterTransition = if (reduceMotion) {
+        EnterTransition.None
+    } else {
+        slideInVertically(
+            animationSpec = motionScheme.defaultSpatialSpec(),
+        ) { -it } +
+            expandVertically(
+                animationSpec = motionScheme.defaultSpatialSpec(),
+                expandFrom = Alignment.Top,
+            ) +
+            fadeIn(animationSpec = motionScheme.fastEffectsSpec())
+    }
+    val exitTransition = if (reduceMotion) {
+        ExitTransition.None
+    } else {
+        slideOutVertically(
+            animationSpec = motionScheme.defaultSpatialSpec(),
+        ) { -it } +
+            shrinkVertically(
+                animationSpec = motionScheme.defaultSpatialSpec(),
+                shrinkTowards = Alignment.Top,
+            ) +
+            fadeOut(animationSpec = motionScheme.fastEffectsSpec())
+    }
 
     Column(
         modifier = Modifier
@@ -878,22 +923,8 @@ private fun CropSettingsPanel(
             // （カスタム入力欄と同じスライド＋縦展開＋フェードの出入りアニメーション）
             AnimatedVisibility(
                 visible = aspectFixed,
-                enter = slideInVertically(
-                    animationSpec = motionScheme.defaultSpatialSpec(),
-                ) { -it } +
-                    expandVertically(
-                        animationSpec = motionScheme.defaultSpatialSpec(),
-                        expandFrom = Alignment.Top,
-                    ) +
-                    fadeIn(animationSpec = motionScheme.fastEffectsSpec()),
-                exit = slideOutVertically(
-                    animationSpec = motionScheme.defaultSpatialSpec(),
-                ) { -it } +
-                    shrinkVertically(
-                        animationSpec = motionScheme.defaultSpatialSpec(),
-                        shrinkTowards = Alignment.Top,
-                    ) +
-                    fadeOut(animationSpec = motionScheme.fastEffectsSpec()),
+                enter = enterTransition,
+                exit = exitTransition,
             ) {
                 Text(
                     text = stringResource(R.string.aspect_imcu_note),
@@ -932,22 +963,8 @@ private fun CropSettingsPanel(
             // カスタム選択時のみ：縦横の数値入力欄（上端からスライドイン＋縦展開で出現／退出時は逆）
             AnimatedVisibility(
                 visible = aspectIndex == 2,
-                enter = slideInVertically(
-                    animationSpec = motionScheme.defaultSpatialSpec(),
-                ) { -it } +
-                    expandVertically(
-                        animationSpec = motionScheme.defaultSpatialSpec(),
-                        expandFrom = Alignment.Top,
-                    ) +
-                    fadeIn(animationSpec = motionScheme.fastEffectsSpec()),
-                exit = slideOutVertically(
-                    animationSpec = motionScheme.defaultSpatialSpec(),
-                ) { -it } +
-                    shrinkVertically(
-                        animationSpec = motionScheme.defaultSpatialSpec(),
-                        shrinkTowards = Alignment.Top,
-                    ) +
-                    fadeOut(animationSpec = motionScheme.fastEffectsSpec()),
+                enter = enterTransition,
+                exit = exitTransition,
             ) {
                 Row(
                     modifier = Modifier
@@ -1055,8 +1072,13 @@ private fun AspectOptionButton(
     val cornerRadius = remember { Animatable(AspectRestCornerRadiusDp) }
     // 高次のモーションスキーマ（LaunchedEffect の suspend 文脈から参照する）
     val motionScheme = MaterialTheme.motionScheme
-    LaunchedEffect(popTrigger) {
+    val reduceMotion = rememberReduceMotion()
+    LaunchedEffect(popTrigger, reduceMotion) {
         if (popTrigger == 0) return@LaunchedEffect
+        if (reduceMotion) {
+            cornerRadius.snapTo(AspectRestCornerRadiusDp)
+            return@LaunchedEffect
+        }
         // 一瞬角ばらせる → 静止半径へ Expressive scheme の spatial spec で戻す。
         cornerRadius.snapTo(AspectTapCornerRadiusDp)
         cornerRadius.animateTo(
@@ -1070,7 +1092,11 @@ private fun AspectOptionButton(
         } else {
             MaterialTheme.colorScheme.surfaceContainer
         },
-        animationSpec = motionScheme.defaultEffectsSpec(),
+        animationSpec = if (reduceMotion) {
+            tween(durationMillis = 0)
+        } else {
+            motionScheme.defaultEffectsSpec()
+        },
         label = "aspect container color",
     )
     val contentColor by animateColorAsState(
@@ -1079,7 +1105,11 @@ private fun AspectOptionButton(
         } else {
             MaterialTheme.colorScheme.onSurfaceVariant
         },
-        animationSpec = motionScheme.defaultEffectsSpec(),
+        animationSpec = if (reduceMotion) {
+            tween(durationMillis = 0)
+        } else {
+            motionScheme.defaultEffectsSpec()
+        },
         label = "aspect content color",
     )
     FilledTonalButton(

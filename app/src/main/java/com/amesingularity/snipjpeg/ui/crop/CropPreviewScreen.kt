@@ -8,6 +8,8 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -210,8 +212,16 @@ fun CropPreviewRoute(
             // フローのため共有中も表示する。オーバーレイはタッチを吸収する。
             AnimatedVisibility(
                 visible = applying,
-                enter = fadeIn(animationSpec = motionScheme.fastEffectsSpec()),
-                exit = fadeOut(animationSpec = motionScheme.fastEffectsSpec()),
+                enter = if (reduceMotion) {
+                    EnterTransition.None
+                } else {
+                    fadeIn(animationSpec = motionScheme.fastEffectsSpec())
+                },
+                exit = if (reduceMotion) {
+                    ExitTransition.None
+                } else {
+                    fadeOut(animationSpec = motionScheme.fastEffectsSpec())
+                },
             ) {
                 SavingOverlay()
             }
@@ -414,8 +424,13 @@ private fun SaveButton(
     val cornerRadius = remember { Animatable(SaveRestCornerRadiusDp) }
     // 高次のモーションスキーマ（LaunchedEffect の suspend 文脈から参照する）
     val motionScheme = MaterialTheme.motionScheme
-    LaunchedEffect(popTrigger) {
+    val reduceMotion = rememberReduceMotion()
+    LaunchedEffect(popTrigger, reduceMotion) {
         if (popTrigger == 0) return@LaunchedEffect
+        if (reduceMotion) {
+            cornerRadius.snapTo(SaveRestCornerRadiusDp)
+            return@LaunchedEffect
+        }
         // 一瞬角ばらせる → 静止半径へ Expressive scheme の spatial spec で戻す。
         cornerRadius.snapTo(SaveTapCornerRadiusDp)
         cornerRadius.animateTo(

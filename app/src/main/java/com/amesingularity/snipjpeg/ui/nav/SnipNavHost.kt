@@ -20,6 +20,7 @@ import com.amesingularity.snipjpeg.ui.crop.CropEditorRoute
 import com.amesingularity.snipjpeg.ui.crop.CropPreviewRoute
 import com.amesingularity.snipjpeg.ui.crop.parseCropRect
 import com.amesingularity.snipjpeg.ui.screen.StartRoute
+import nl.dionsegijn.konfetti.compose.rememberReduceMotion
 
 /** ナビゲーションルートの定義。 */
 object Routes {
@@ -50,31 +51,44 @@ object Routes {
 fun SnipNavHost(navController: NavHostController = rememberNavController()) {
     // 遷移ラムダは非 composable のため、モーションスキーマは composable 文脈でキャプチャする
     val motionScheme = MaterialTheme.motionScheme
+    val reduceMotion = rememberReduceMotion()
     NavHost(
         navController = navController,
         startDestination = Routes.START,
         // 進む = 下層から右へ入る＋フェード、戻る = 上層が右へ退く＋フェード。
         enterTransition = {
-            slideInHorizontally(
-                animationSpec = motionScheme.defaultSpatialSpec(),
-                initialOffsetX = { it },
-            ) + fadeIn(animationSpec = motionScheme.fastEffectsSpec())
+            if (reduceMotion) {
+                EnterTransition.None
+            } else {
+                slideInHorizontally(
+                    animationSpec = motionScheme.defaultSpatialSpec(),
+                    initialOffsetX = { it },
+                ) + fadeIn(animationSpec = motionScheme.fastEffectsSpec())
+            }
         },
         exitTransition = { ExitTransition.None },
         popEnterTransition = { EnterTransition.None },
         popExitTransition = {
-            slideOutHorizontally(
-                animationSpec = motionScheme.defaultSpatialSpec(),
-                targetOffsetX = { it },
-            ) + fadeOut(animationSpec = motionScheme.fastEffectsSpec())
+            if (reduceMotion) {
+                ExitTransition.None
+            } else {
+                slideOutHorizontally(
+                    animationSpec = motionScheme.defaultSpatialSpec(),
+                    targetOffsetX = { it },
+                ) + fadeOut(animationSpec = motionScheme.fastEffectsSpec())
+            }
         },
         // predictive back も同じ向き
         predictivePopEnterTransition = { _ -> EnterTransition.None },
         predictivePopExitTransition = { _ ->
-            slideOutHorizontally(
-                animationSpec = motionScheme.defaultSpatialSpec(),
-                targetOffsetX = { it },
-            ) + fadeOut(animationSpec = motionScheme.fastEffectsSpec())
+            if (reduceMotion) {
+                ExitTransition.None
+            } else {
+                slideOutHorizontally(
+                    animationSpec = motionScheme.defaultSpatialSpec(),
+                    targetOffsetX = { it },
+                ) + fadeOut(animationSpec = motionScheme.fastEffectsSpec())
+            }
         },
     ) {
         composable(Routes.START) {
