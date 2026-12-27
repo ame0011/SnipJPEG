@@ -11,7 +11,7 @@
     <string name="about_bug_report">バグを報告</string>
     <string name="about_bug_report_value">Issues</string>
     <string name="about_license">ライセンス</string>
-    <string name="about_license_value">Unlicensed</string>
+    <string name="about_license_value">Unlicense</string>
     <string name="about_third_party_licenses">サードパーティライセンス</string>
     <string name="back">戻る</string>
     <string name="select_image_to_start">画像を選択して開始</string>

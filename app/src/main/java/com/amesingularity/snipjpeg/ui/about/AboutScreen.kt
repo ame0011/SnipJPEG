@@ -45,6 +45,7 @@ import com.amesingularity.snipjpeg.ui.util.autoMirrored
 /** GitHub のリポジトリ / Issue 一覧 URL。 */
 private const val REPOSITORY_URL = "https://github.com/ame0011/SnipJPEG"
 private const val ISSUES_URL = "https://github.com/ame0011/SnipJPEG/issues"
+private const val LICENSE_URL = "https://github.com/ame0011/SnipJPEG/blob/main/LICENSE"
 
 /**
  * About 画面：アプリのアイコン・名称・バージョンと、リソースへのリンク一覧。
@@ -130,12 +131,11 @@ fun AboutScreen(
                             onClick = { uriHandler.openUri(ISSUES_URL) },
                         )
                         HorizontalDivider(color = MaterialTheme.colorScheme.background)
-                        // リポジトリに LICENSE が無いため、リンクなしの表示のみとする。
                         ResourceRow(
                             iconRes = R.drawable.ic_description,
                             title = stringResource(R.string.about_license),
                             value = stringResource(R.string.about_license_value),
-                            onClick = null,
+                            onClick = { uriHandler.openUri(LICENSE_URL) },
                         )
                         HorizontalDivider(color = MaterialTheme.colorScheme.background)
                         ResourceRow(
