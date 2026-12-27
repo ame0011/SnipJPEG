@@ -1,24 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- カード用ハサミアイコン（ランチャーと同じ geometry。Icon の tint で色付け） -->
+<!-- アプリアイコン用ハサミ（ic_launcher_foreground と同じ geometry。Icon の tint で色付け） -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- 刃（交差する2本） -->
-    <path
-        android:pathData="M7,17 L16.5,4.5 M17,17 L7.5,4.5"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="1.8"
-        android:strokeLineCap="round" />
-    <!-- 持ち手（左） -->
-    <path
-        android:pathData="M3.2,19 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="1.8" />
-    <!-- 持ち手（右） -->
-    <path
-        android:pathData="M16.2,19 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="1.8" />
+    <!-- ランチャーのデザインは 256 座標系（剪刀本体が 44..212）。
+         group で 0.12 倍・平行移動し 24 ビューポートに配置（ Glyph は約 84%・余白 8%）。 -->
+    <group
+        android:scaleX="0.12"
+        android:scaleY="0.12"
+        android:translateX="-3.36"
+        android:translateY="-3.36">
+        <path
+            android:pathData="M108.18,91.38C110.11,87.18 111.2,82.56 111.2,77.6C111.2,59.04 96.16,44 77.6,44C59.04,44 44,59.04 44,77.6C44,96.16 59.04,111.2 77.6,111.2C82.56,111.2 87.18,110.11 91.38,108.18L111.2,128L91.38,147.82C87.18,145.89 82.56,144.8 77.6,144.8C59.04,144.8 44,159.84 44,178.4C44,196.96 59.04,212 77.6,212C96.16,212 111.2,196.96 111.2,178.4C111.2,173.44 110.11,168.82 108.18,164.62L128,144.8L186.8,203.6L212,203.6L212,195.2L108.18,91.38ZM77.6,94.4C68.36,94.4 60.8,86.92 60.8,77.6C60.8,68.28 68.36,60.8 77.6,60.8C86.84,60.8 94.4,68.28 94.4,77.6C94.4,86.92 86.84,94.4 77.6,94.4ZM77.6,195.2C68.36,195.2 60.8,187.72 60.8,178.4C60.8,169.08 68.36,161.6 77.6,161.6C86.84,161.6 94.4,169.08 94.4,178.4C94.4,187.72 86.84,195.2 77.6,195.2ZM128,132.2C125.65,132.2 123.8,130.35 123.8,128C123.8,125.65 125.65,123.8 128,123.8C130.35,123.8 132.2,125.65 132.2,128C132.2,130.35 130.35,132.2 128,132.2ZM186.8,52.4L136.4,102.8L153.2,119.6L212,60.8L212,52.4L186.8,52.4Z"
+            android:fillColor="#FFFFFFFF" />
+    </group>
 </vector>

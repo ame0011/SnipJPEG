@@ -152,7 +152,7 @@ fun AboutScreen(
     }
 }
 
-/** アプリアイコンのバッジ（ランチャーと同じティール背景＋白いハサミを再現）。 */
+/** アプリアイコンのバッジ（ランチャーと同じ背景色＋白いハサミを再現）。 */
 @Composable
 private fun AppIconBadge() {
     Box(
