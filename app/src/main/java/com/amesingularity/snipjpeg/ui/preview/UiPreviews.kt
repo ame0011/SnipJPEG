@@ -49,6 +49,7 @@ private fun EditorContent(darkTheme: Boolean) {
             displayName = "preview.jpg",
             crop = PreviewCrop,
             keepMetadata = true,
+            hasEdits = false,
             onKeepMetadataChange = {},
             onCropChanged = {},
             onBack = {},

@@ -180,8 +180,9 @@ internal fun CropTopBarTitle(
 }
 
 /**
- * ルートラッパー：crop 矩形とメタデータ保持設定の所有（rememberSaveable）と、
- * 切り抜きボタン押下時のナビゲーション引数渡しが担当する。保存／共有はプレビュー画面側で行う。
+ * ルートラッパー：crop 矩形とメタデータ保持設定の所有（rememberSaveable）、
+ * 切り抜きボタン押下時のナビゲーション引数渡し、および編集有無の判定を担当する。
+ * 保存／共有はプレビュー画面側で行う。
  *
  * Rect は Parcelable のため crop 矩形は rememberSaveable でプロセス死・画面回転
  * またぎに復元できる（VM は再起動されるがソースパスはナビゲーション引数として
@@ -196,12 +197,16 @@ fun CropEditorRoute(
 ) {
     var crop by rememberSaveable { mutableStateOf<Rect?>(null) }
     var keepMetadata by rememberSaveable { mutableStateOf(true) }
+    // 編集開始時の初期 crop 矩形（スナップ済み全範囲）。「編集有無」の判定基準。
+    var initialCrop by rememberSaveable { mutableStateOf<Rect?>(null) }
 
     SourceImageContent(sourcePath = sourcePath, onBack = onBack) { source ->
         // 初回読み込み時はスナップ済みの全範囲矩形を既定の切り抜き矩形にする。
         LaunchedEffect(source) {
             if (crop == null) {
-                crop = snapAndClamp(source, Rect(0, 0, source.width, source.height))
+                val c = snapAndClamp(source, Rect(0, 0, source.width, source.height))
+                crop = c
+                initialCrop = c
             }
         }
         val c = crop
@@ -211,6 +216,7 @@ fun CropEditorRoute(
                 displayName = displayName,
                 crop = c,
                 keepMetadata = keepMetadata,
+                hasEdits = initialCrop != null && c != initialCrop,
                 onKeepMetadataChange = { keepMetadata = it },
                 onCropChanged = { crop = snapAndClamp(source, it) },
                 onBack = onBack,
@@ -229,6 +235,9 @@ fun CropEditorRoute(
  * crop 矩形の所有は呼び出し側（[CropEditorRoute]）が担い、元に戻す／やり直しの
  * スタックはここで所有する。
  *
+ * [hasEdits] が true のときは、戻るボタン・システムバックで破棄確認ダイアログを
+ * 表示する（シート展開時はシートを畳む動作が優先）。
+ *
  * 下部バー（寸法・元に戻す／やり直し・切り抜き）と設定セクションはボトムシートに
  * 配置する。peek 状態では下部バーだけが見え、プルアップで設定セクションが現れる。
  * トップバーの設定アイコンでも展開／折りたたみをトグルする。
@@ -240,6 +249,7 @@ fun CropEditorScreen(
     displayName: String?,
     crop: Rect,
     keepMetadata: Boolean,
+    hasEdits: Boolean,
     onKeepMetadataChange: (Boolean) -> Unit,
     onCropChanged: (Rect) -> Unit,
     onBack: () -> Unit,
@@ -277,33 +287,45 @@ fun CropEditorScreen(
         (sheetContentHeight - with(density) { SheetPeekHeight.toPx() })
             .toFloat().coerceAtLeast(0f)
 
+    // 破棄確認ダイアログ：編集中有に戻ろうとしたときに表示する。
+    // rememberSaveable で画面回転後も保持される
+    var showDiscardDialog by rememberSaveable { mutableStateOf(false) }
+
     // シート展開時は戻る操作を横取りしてシートを畳む（遷移元へは戻らない）。
-    // peek 時は無効なので従来どおり NavHost が pop する。
-    PredictiveBackHandler(
-        enabled = sheetState.bottomSheetState.currentValue == SheetValue.Expanded,
-    ) { progress ->
+    // peek 時かつ編集中の場合は戻る完了時に破棄確認ダイアログを表示する。
+    // 両方に該当するときはシート畳みが優先（2回目のバックでダイアログ）。
+    val sheetExpanded = sheetState.bottomSheetState.currentValue == SheetValue.Expanded
+    PredictiveBackHandler(enabled = sheetExpanded || hasEdits) { progress ->
         try {
             progress.collect { event ->
-                if (reduceMotion) {
-                    sheetSlide.snapTo(0f)
-                    sheetAlpha.snapTo(1f)
-                } else {
-                    val p = event.progress
-                    sheetSlide.snapTo(lerp(0f, slideTravelPx, p))
-                    sheetAlpha.snapTo(lerp(1f, SheetRestAlpha, p))
+                // ダイアログ表示の場合、ジェスチャー追従で画面を動かさない
+                if (sheetExpanded) {
+                    if (reduceMotion) {
+                        sheetSlide.snapTo(0f)
+                        sheetAlpha.snapTo(1f)
+                    } else {
+                        val p = event.progress
+                        sheetSlide.snapTo(lerp(0f, slideTravelPx, p))
+                        sheetAlpha.snapTo(lerp(1f, SheetRestAlpha, p))
+                    }
                 }
             }
-            // 戻るジェスチャー／ボタン完了 → 原状復元してからシートを畳む
-            scope.launch {
-                if (reduceMotion) {
-                    sheetSlide.snapTo(0f)
-                    sheetAlpha.snapTo(1f)
-                } else {
-                    sheetSlide.animateTo(0f, motionScheme.defaultSpatialSpec())
-                    sheetAlpha.animateTo(1f, motionScheme.defaultEffectsSpec())
+            if (sheetExpanded) {
+                // 戻るジェスチャー／ボタン完了 → 原状復元してからシートを畳む
+                scope.launch {
+                    if (reduceMotion) {
+                        sheetSlide.snapTo(0f)
+                        sheetAlpha.snapTo(1f)
+                    } else {
+                        sheetSlide.animateTo(0f, motionScheme.defaultSpatialSpec())
+                        sheetAlpha.animateTo(1f, motionScheme.defaultEffectsSpec())
+                    }
                 }
+                sheetState.bottomSheetState.partialExpand()
+            } else {
+                // peek 時の戻る完了 → 破棄確認ダイアログを表示
+                showDiscardDialog = true
             }
-            sheetState.bottomSheetState.partialExpand()
         } catch (_: CancellationException) {
             // ジェスチャー途中キャンセル → 元の位置へ戻す
             if (reduceMotion) {
@@ -402,7 +424,16 @@ fun CropEditorScreen(
                 title = { CropTopBarTitle(R.string.title_crop, displayName) },
                 navigationIcon = {
                     TooltipBoxWithLabel(label = stringResource(R.string.back), below = true) {
-                        IconButton(onClick = onBack) {
+                        IconButton(
+                            onClick = {
+                                // 編集中は先に破棄確認ダイアログを表示する
+                                if (hasEdits) {
+                                    showDiscardDialog = true
+                                } else {
+                                    onBack()
+                                }
+                            },
+                        ) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_arrow_back),
                                 contentDescription = stringResource(R.string.back),
@@ -645,6 +676,16 @@ fun CropEditorScreen(
                 }
             }
         }
+    }
+
+    if (showDiscardDialog) {
+        DiscardChangesDialog(
+            onConfirm = {
+                showDiscardDialog = false
+                onBack()
+            },
+            onDismiss = { showDiscardDialog = false },
+        )
     }
 }
 
