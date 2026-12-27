@@ -965,7 +965,7 @@ private fun CropSettingsPanel(
                     onClick = { onAspectChange(1, customHeight, customWidth) },
                 )
                 AspectOptionButton(
-                    icon = painterResource(R.drawable.ic_crop_square),
+                    icon = painterResource(R.drawable.ic_aspect_ratio),
                     label = stringResource(R.string.aspect_custom),
                     selected = aspectIndex == 2,
                     onClick = { onAspectChange(2, customHeight, customWidth) },
