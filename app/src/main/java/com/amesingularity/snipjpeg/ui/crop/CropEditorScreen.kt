@@ -294,12 +294,19 @@ fun CropEditorScreen(
     // シート展開時は戻る操作を横取りしてシートを畳む（遷移元へは戻らない）。
     // peek 時かつ編集中の場合は戻る完了時に破棄確認ダイアログを表示する。
     // 両方に該当するときはシート畳みが優先（2回目のバックでダイアログ）。
-    val sheetExpanded = sheetState.bottomSheetState.currentValue == SheetValue.Expanded
-    PredictiveBackHandler(enabled = sheetExpanded || hasEdits) { progress ->
+    //
+    // シートの展開状態は戻る操作の時点でライブ読み出しする：composition 時点で
+    // キャプチャした値は古くなることがあり、シート展開時に畳みの代わりに
+    // ダイアログが出るため。hasEdits も同じ理由で rememberUpdatedState 経由の
+    // 最新値を使う。
+    fun sheetIsExpanded(): Boolean =
+        sheetState.bottomSheetState.currentValue == SheetValue.Expanded
+    val hasEditsState = rememberUpdatedState(hasEdits)
+    PredictiveBackHandler(enabled = sheetIsExpanded() || hasEdits) { progress ->
         try {
             progress.collect { event ->
                 // ダイアログ表示の場合、ジェスチャー追従で画面を動かさない
-                if (sheetExpanded) {
+                if (sheetIsExpanded()) {
                     if (reduceMotion) {
                         sheetSlide.snapTo(0f)
                         sheetAlpha.snapTo(1f)
@@ -310,7 +317,7 @@ fun CropEditorScreen(
                     }
                 }
             }
-            if (sheetExpanded) {
+            if (sheetIsExpanded()) {
                 // 戻るジェスチャー／ボタン完了 → 原状復元してからシートを畳む
                 scope.launch {
                     if (reduceMotion) {
@@ -322,9 +329,13 @@ fun CropEditorScreen(
                     }
                 }
                 sheetState.bottomSheetState.partialExpand()
-            } else {
+            } else if (hasEditsState.value) {
                 // peek 時の戻る完了 → 破棄確認ダイアログを表示
                 showDiscardDialog = true
+            } else {
+                // 通常到達しない分岐（enabled が true ならどちらかの条件が成り立つ）。
+                // 到達した場合でもバック操作を飲み込まず従来どおり遷移元へ戻る。
+                onBack()
             }
         } catch (_: CancellationException) {
             // ジェスチャー途中キャンセル → 元の位置へ戻す
