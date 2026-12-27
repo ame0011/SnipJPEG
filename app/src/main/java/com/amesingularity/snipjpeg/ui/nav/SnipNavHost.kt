@@ -16,6 +16,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.amesingularity.snipjpeg.ui.about.AboutScreen
+import com.amesingularity.snipjpeg.ui.about.LicensesScreen
 import com.amesingularity.snipjpeg.ui.crop.CropEditorRoute
 import com.amesingularity.snipjpeg.ui.crop.CropPreviewRoute
 import com.amesingularity.snipjpeg.ui.crop.parseCropRect
@@ -28,6 +29,7 @@ object Routes {
     const val CROP = "crop/{sourcePath}/{displayName}"
     const val CROP_PREVIEW = "cropPreview/{sourcePath}/{crop}/{keepMetadata}/{displayName}"
     const val ABOUT = "about"
+    const val ABOUT_LIBRARIES = "aboutLibraries"
 
     /** キャッシュパスは "/" を含むため、ルート埋め込み前に URL エンコードする。 */
     fun crop(sourcePath: String, displayName: String?) =
@@ -100,7 +102,13 @@ fun SnipNavHost(navController: NavHostController = rememberNavController()) {
             )
         }
         composable(Routes.ABOUT) {
-            AboutScreen(onBack = { navController.popBackStack() })
+            AboutScreen(
+                onBack = { navController.popBackStack() },
+                onOpenThirdPartyLicenses = { navController.navigate(Routes.ABOUT_LIBRARIES) },
+            )
+        }
+        composable(Routes.ABOUT_LIBRARIES) {
+            LicensesScreen(onBack = { navController.popBackStack() })
         }
         composable(Routes.CROP) { entry ->
             val sourcePath = entry.arguments?.getString("sourcePath").orEmpty()

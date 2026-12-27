@@ -5,6 +5,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.tooling.preview.Preview
+import com.amesingularity.snipjpeg.ui.about.AboutScreen
 import com.amesingularity.snipjpeg.ui.crop.CropEditorScreen
 import com.amesingularity.snipjpeg.ui.crop.CropPreviewScreen
 import com.amesingularity.snipjpeg.ui.crop.SourceImage
@@ -52,6 +53,16 @@ private fun EditorContent(darkTheme: Boolean) {
             onCropChanged = {},
             onBack = {},
             onPreview = {},
+        )
+    }
+}
+
+@Composable
+private fun AboutContent(darkTheme: Boolean) {
+    SnipJPEGTheme(darkTheme = darkTheme, dynamicColor = false) {
+        AboutScreen(
+            onBack = {},
+            onOpenThirdPartyLicenses = {},
         )
     }
 }
@@ -106,6 +117,24 @@ private fun EditorDarkPreview() {
 @Composable
 private fun EditorLargeFontPreview() {
     EditorContent(darkTheme = false)
+}
+
+@Preview(name = "About light", widthDp = 360, heightDp = 800)
+@Composable
+private fun AboutLightPreview() {
+    AboutContent(darkTheme = false)
+}
+
+@Preview(name = "About dark", widthDp = 360, heightDp = 800)
+@Composable
+private fun AboutDarkPreview() {
+    AboutContent(darkTheme = true)
+}
+
+@Preview(name = "About large font", widthDp = 320, heightDp = 800, fontScale = 1.3f)
+@Composable
+private fun AboutLargeFontPreview() {
+    AboutContent(darkTheme = false)
 }
 
 @Preview(name = "Preview light", widthDp = 360, heightDp = 800)

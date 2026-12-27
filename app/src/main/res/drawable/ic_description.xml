@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ライセンス（書類）アイコン（手描き・ストローク）。色は Icon 側の tint で上書きする -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- 紙の輪郭（右上が折り返し） -->
+    <path
+        android:pathData="M6.5,3.5 L13.5,3.5 L17.5,7.5 L17.5,20.5 L6.5,20.5 Z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.7"
+        android:strokeLineJoin="round" />
+    <!-- 折り返し -->
+    <path
+        android:pathData="M13.5,3.5 L13.5,7.5 L17.5,7.5"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.7"
+        android:strokeLineJoin="round" />
+    <!-- 本文の線 -->
+    <path
+        android:pathData="M9.5,12 L14.5,12 M9.5,15.5 L14.5,15.5"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.7"
+        android:strokeLineCap="round" />
+</vector>
