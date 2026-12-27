@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
@@ -172,11 +173,15 @@ private fun AppIconBadge() {
     }
 }
 
-/** バージョン情報チップ（primaryContainer 色のピル）。 */
+/** バージョン情報チップ（primaryContainer を背景色へ混ぜて薄くしたピル）。 */
 @Composable
 private fun VersionChip() {
     Surface(
-        color = MaterialTheme.colorScheme.primaryContainer,
+        color = lerp(
+            MaterialTheme.colorScheme.primaryContainer,
+            MaterialTheme.colorScheme.background,
+            fraction = 0.6f,
+        ),
         shape = RoundedCornerShape(percent = 50),
     ) {
         Row(
