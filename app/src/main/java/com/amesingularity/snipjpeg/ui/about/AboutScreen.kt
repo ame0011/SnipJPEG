@@ -121,14 +121,14 @@ fun AboutScreen(
                             value = stringResource(R.string.about_repository_value),
                             onClick = { uriHandler.openUri(REPOSITORY_URL) },
                         )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        HorizontalDivider(color = MaterialTheme.colorScheme.background)
                         ResourceRow(
                             iconRes = R.drawable.ic_bug,
                             title = stringResource(R.string.about_bug_report),
                             value = stringResource(R.string.about_bug_report_value),
                             onClick = { uriHandler.openUri(ISSUES_URL) },
                         )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        HorizontalDivider(color = MaterialTheme.colorScheme.background)
                         // リポジトリに LICENSE が無いため、リンクなしの表示のみとする。
                         ResourceRow(
                             iconRes = R.drawable.ic_description,
@@ -136,7 +136,7 @@ fun AboutScreen(
                             value = stringResource(R.string.about_license_value),
                             onClick = null,
                         )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        HorizontalDivider(color = MaterialTheme.colorScheme.background)
                         ResourceRow(
                             iconRes = R.drawable.ic_balance,
                             title = stringResource(R.string.about_third_party_licenses),
