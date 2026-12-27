@@ -459,7 +459,7 @@ fun CropEditorScreen(
                             onClick = {
                                 scope.launch {
                                     val sheet = sheetState.bottomSheetState
-                                    if (sheet.currentValue == SheetValue.Expanded) {
+                                    if (sheet.targetValue == SheetValue.Expanded) {
                                         sheet.partialExpand()
                                     } else {
                                         sheet.expand()
