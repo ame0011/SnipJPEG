@@ -20,6 +20,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.amesingularity.snipjpeg.BuildConfig
 import com.amesingularity.snipjpeg.R
+import com.amesingularity.snipjpeg.ui.util.TooltipBoxWithLabel
 import com.mikepenz.aboutlibraries.ui.compose.android.produceLibraries
 import com.mikepenz.aboutlibraries.ui.compose.m3.LibrariesContainer
 
@@ -37,11 +38,13 @@ fun AboutScreen(onBack: () -> Unit) {
             TopAppBar(
                 title = { Text(text = stringResource(R.string.title_about)) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_arrow_back),
-                            contentDescription = stringResource(R.string.back),
-                        )
+                    TooltipBoxWithLabel(label = stringResource(R.string.back), below = true) {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_arrow_back),
+                                contentDescription = stringResource(R.string.back),
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(

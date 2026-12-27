@@ -61,6 +61,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.rememberAsyncImagePainter
 import coil3.request.ImageRequest
 import com.amesingularity.snipjpeg.R
+import com.amesingularity.snipjpeg.ui.util.TooltipBoxWithLabel
 import kotlinx.coroutines.launch
 import nl.dionsegijn.konfetti.compose.KonfettiView
 import nl.dionsegijn.konfetti.compose.rememberKonfettiState
@@ -305,11 +306,13 @@ fun CropPreviewScreen(
             TopAppBar(
                 title = { CropTopBarTitle(R.string.title_preview, displayName) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_arrow_back),
-                            contentDescription = stringResource(R.string.back),
-                        )
+                    TooltipBoxWithLabel(label = stringResource(R.string.back), below = true) {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_arrow_back),
+                                contentDescription = stringResource(R.string.back),
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -390,18 +393,22 @@ fun CropPreviewScreen(
                     // IconButton はアイコンを 48dp タッチターゲットの先頭から 12dp 内側に
                     // 描画する（24dp アイコンが 40dp コンテナ内中央、さらにコンテナが
                     // ターゲット内中央）。オフセットしてアイコンをコンテンツ余白に揃える。
-                    IconButton(
-                        onClick = onShare,
-                        enabled = !applying,
-                        modifier = Modifier.offset(x = (-12).dp),
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_share),
-                            contentDescription = stringResource(R.string.share),
-                        )
+                    TooltipBoxWithLabel(label = stringResource(R.string.share)) {
+                        IconButton(
+                            onClick = onShare,
+                            enabled = !applying,
+                            modifier = Modifier.offset(x = (-12).dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_share),
+                                contentDescription = stringResource(R.string.share),
+                            )
+                        }
                     }
                     Spacer(Modifier.weight(1f))
-                    SaveButton(onClick = onSave, enabled = !applying)
+                    TooltipBoxWithLabel(label = stringResource(R.string.save)) {
+                        SaveButton(onClick = onSave, enabled = !applying)
+                    }
                 }
             }
         }

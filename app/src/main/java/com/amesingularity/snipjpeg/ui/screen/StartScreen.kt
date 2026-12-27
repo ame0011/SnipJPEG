@@ -40,6 +40,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.amesingularity.snipjpeg.R
 import com.amesingularity.snipjpeg.ui.shape.SquircleShape
+import com.amesingularity.snipjpeg.ui.util.TooltipBoxWithLabel
 
 /**
  * ルートラッパー：StartViewModel とナビゲーションイベントを接続する。
@@ -126,12 +127,14 @@ fun StartScreen(
                     color = MaterialTheme.colorScheme.onBackground,
                     modifier = Modifier.weight(1f),
                 )
-                IconButton(onClick = onAbout) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_info),
-                        contentDescription = stringResource(R.string.title_about),
-                        tint = MaterialTheme.colorScheme.onBackground,
-                    )
+                TooltipBoxWithLabel(label = stringResource(R.string.title_about), below = true) {
+                    IconButton(onClick = onAbout) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_info),
+                            contentDescription = stringResource(R.string.title_about),
+                            tint = MaterialTheme.colorScheme.onBackground,
+                        )
+                    }
                 }
             }
 

@@ -102,6 +102,7 @@ import coil3.compose.AsyncImage
 import com.amesingularity.snipjpeg.R
 import nl.dionsegijn.konfetti.compose.rememberReduceMotion
 import com.amesingularity.snipjpeg.ui.util.autoMirrored
+import com.amesingularity.snipjpeg.ui.util.TooltipBoxWithLabel
 import java.io.File
 import kotlin.math.hypot
 import kotlin.math.min
@@ -400,31 +401,35 @@ fun CropEditorScreen(
             TopAppBar(
                 title = { CropTopBarTitle(R.string.title_crop, displayName) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_arrow_back),
-                            contentDescription = stringResource(R.string.back),
-                        )
+                    TooltipBoxWithLabel(label = stringResource(R.string.back), below = true) {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_arrow_back),
+                                contentDescription = stringResource(R.string.back),
+                            )
+                        }
                     }
                 },
                 actions = {
                     // 設定アイコン:下部シートを展開／peek へ折りたたむ（トグル）
-                    IconButton(
-                        onClick = {
-                            scope.launch {
-                                val sheet = sheetState.bottomSheetState
-                                if (sheet.currentValue == SheetValue.Expanded) {
-                                    sheet.partialExpand()
-                                } else {
-                                    sheet.expand()
+                    TooltipBoxWithLabel(label = stringResource(R.string.settings_title), below = true) {
+                        IconButton(
+                            onClick = {
+                                scope.launch {
+                                    val sheet = sheetState.bottomSheetState
+                                    if (sheet.currentValue == SheetValue.Expanded) {
+                                        sheet.partialExpand()
+                                    } else {
+                                        sheet.expand()
+                                    }
                                 }
-                            }
-                        },
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_settings),
-                            contentDescription = stringResource(R.string.settings_title),
-                        )
+                            },
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_settings),
+                                contentDescription = stringResource(R.string.settings_title),
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -467,36 +472,42 @@ fun CropEditorScreen(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        IconButton(
-                            onClick = { undo() },
-                            enabled = undoStack.isNotEmpty(),
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_undo),
-                                contentDescription = stringResource(R.string.undo),
-                                modifier = Modifier.autoMirrored(),
-                            )
+                        TooltipBoxWithLabel(label = stringResource(R.string.undo)) {
+                            IconButton(
+                                onClick = { undo() },
+                                enabled = undoStack.isNotEmpty(),
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_undo),
+                                    contentDescription = stringResource(R.string.undo),
+                                    modifier = Modifier.autoMirrored(),
+                                )
+                            }
                         }
-                        IconButton(
-                            onClick = { redo() },
-                            enabled = redoStack.isNotEmpty(),
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_redo),
-                                contentDescription = stringResource(R.string.redo),
-                                modifier = Modifier.autoMirrored(),
-                            )
+                        TooltipBoxWithLabel(label = stringResource(R.string.redo)) {
+                            IconButton(
+                                onClick = { redo() },
+                                enabled = redoStack.isNotEmpty(),
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_redo),
+                                    contentDescription = stringResource(R.string.redo),
+                                    modifier = Modifier.autoMirrored(),
+                                )
+                            }
                         }
                         Spacer(Modifier.weight(1f))
-                        Button(
-                            onClick = onPreview,
-                            modifier = Modifier.size(48.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_crop),
-                                contentDescription = stringResource(R.string.apply_crop),
-                            )
+                        TooltipBoxWithLabel(label = stringResource(R.string.apply_crop)) {
+                            Button(
+                                onClick = onPreview,
+                                modifier = Modifier.size(48.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_crop),
+                                    contentDescription = stringResource(R.string.apply_crop),
+                                )
+                            }
                         }
                     }
                 }
