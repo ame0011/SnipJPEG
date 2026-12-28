@@ -23,6 +23,7 @@
    - `drawable/ic_launcher_foreground.xml`（前景ベクター）
    - `drawable/ic_launcher_monochrome.xml`（テーマアイコン用）
    - `values/ic_launcher_background.xml`（背景色）
+   - `mipmap-anydpi-v26/ic_launcher.xml` / `ic_launcher_round.xml`（アダプティブアイコン）
    - `mipmap-*/ic_launcher.webp` / `ic_launcher_round.webp`（旧版・各密度）
 
 ## ⚠️ 生成後の必須修正: monochrome 層
