@@ -11,15 +11,17 @@
 
 ## ランチャーアイコンの生成
 
-1. Android Studio で `app/src/main/res/` を右クリック → **New → Image Asset** → **Icon Launcher** タブ。
-2. **Foreground Layer** に `SnipJPEG-logo.svg` を指定。
-3. **Scale（前景の縮小率）を 60% にする。**
+1. Android Studio で `app/src/main/res/` を右クリック → **New → Image Asset**。
+2. **Icon Type** で **Launcher Icons (Adaptive and Legacy)** を選択。
+3. **Foreground Layer** タブで **Asset Type** を **Image** にし、`SnipJPEG-logo.svg` を指定。
+4. **Resize**（前景の縮小率）を **60%** にする。
    - アダプティブアイコンは 108×108dp だが、ランチャーがマスク（円・スクウェアなど）を
      適用するため外周が切り取られる。100% のままだとデザインがセーフゾーンから
      **はみ出して切れる**ので、**60% に縮小してはみ出さないようにしている**。
      （生成された `ic_launcher_foreground.xml` は `scaleX="0.6"` になる）
-4. **Background Layer** を `#2966B6` に設定。
-5. **Finish** で以下を生成:
+5. **Background Layer** タブで **Asset Type** を **Color** にし、`#2966B6` を設定。
+6. **Monochrome Layer** タブで、前景と同じ SVG を指定する（またはデフォルトの前景の再利用を維持する）。
+7. **Options** タブを確認 → **Next** → **Finish** で以下を生成:
    - `drawable/ic_launcher_foreground.xml`（前景ベクター）
    - `drawable/ic_launcher_monochrome.xml`（テーマアイコン用）
    - `values/ic_launcher_background.xml`（背景色）
