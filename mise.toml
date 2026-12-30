@@ -16,6 +16,14 @@ description = "デバッグAPKをビルドして実機/エミュレータにイ�
 run = "gradlew.bat assembleRelease"
 description = "リリースAPKをビルド (minify有効)"
 
+[tasks.currentVersion]
+run = "gradlew.bat currentVersion"
+description = "現在のVersionを表示"
+
+[tasks.scmRelease]
+run = "gradlew.bat release"
+description = "リリースコミットとタグを作成 (pushなし)"
+
 [tasks.test]
 run = "gradlew.bat testDebugUnitTest"
 description = "ユニットテストを実行"

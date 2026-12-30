@@ -27,3 +27,14 @@ This software is based in part on the work of the Independent JPEG Group.
 libjpeg-turbo は IJG License および Modified (3-clause) BSD License の下で提供されており、ライセンス全文はアプリ内の「サードパーティライセンス」画面から確認できます。
 
 UIデザインに[ImageToolbox](https://github.com/T8RIN/ImageToolbox)を参考にさせていただきました。
+
+## リリース自動化
+
+Axion Release Pluginを使い、Gitタグ `v<version>` をVersionの基準としています。
+
+- 現在のVersionを表示: `./gradlew currentVersion`
+- リリース: `./gradlew release`
+  - `chore(release): <version>` のコミットと `v<version>` タグをローカルに作成します。
+  - remoteへのpushは行いません。
+
+Windowsでは `mise run currentVersion`、`mise run scmRelease`でも実行できます。

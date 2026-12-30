@@ -23,6 +23,22 @@ val keystoreProperties = Properties().apply {
     }
 }
 
+// Axionが解決したVersionをAndroidのversionName/versionCodeにも反映する。
+// SNAPSHOTはversionNameに保持し、versionCodeはmajor.minor.patchから算出する。
+val androidVersionName = rootProject.version.toString()
+val semanticVersion = androidVersionName.removeSuffix("-SNAPSHOT")
+val versionParts = semanticVersion.split(".")
+require(versionParts.size == 3) {
+    "AxionのVersionはmajor.minor.patch形式である必要があります: $androidVersionName"
+}
+val majorVersion = versionParts[0].toInt()
+val minorVersion = versionParts[1].toInt()
+val patchVersion = versionParts[2].toInt()
+require(minorVersion in 0..999 && patchVersion in 0..999) {
+    "versionCodeを一意にするため、minorとpatchは0〜999である必要があります: $androidVersionName"
+}
+val androidVersionCode = majorVersion * 1_000_000 + minorVersion * 1_000 + patchVersion
+
 android {
     namespace = "com.amesingularity.snipjpeg"
 
@@ -44,8 +60,8 @@ android {
         targetSdk {
             version = release(37)
         }
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = androidVersionCode
+        versionName = androidVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
