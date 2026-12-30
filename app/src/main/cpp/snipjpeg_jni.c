@@ -392,43 +392,48 @@ static void fixup_exif_after_crop(unsigned char *exif, size_t len,
 /* result: [width, height, iMCU width px, iMCU height px, progressive(0/1),
  *          orientation(1..8), lossless(0/1), coefficient memory estimate MB] */
 static int do_read_info(const char *path, int result[8]) {
-    struct jpeg_decompress_struct cinfo;
-    snip_error_mgr jerr;
-    /* setjmp 後に変更され longjmp 後に cleanup で参照する値は volatile 必須
-     * （C 規格上、非 volatile の自動変数は longjmp 後に不定値となる）。 */
+    /* libjpeg が変更する構造体は自動変数ではなくヒープ上に置く。
+     * longjmp 後も cleanup で有効なポインタを参照できるようにするため。 */
+    j_decompress_ptr cinfo = NULL;
+    snip_error_mgr *jerr = NULL;
     FILE *volatile fp = NULL;
-    int rc = -1;
+    volatile int rc = -1;
     volatile int created = 0;
     jmp_buf jmp;
 
-    memset(&jerr, 0, sizeof(jerr));
-    memset(&cinfo, 0, sizeof(cinfo));
-    cinfo.err = jpeg_std_error(&jerr.pub);
-    jerr.pub.error_exit = snip_error_exit;
-    jerr.pub.output_message = snip_output_message;
+    cinfo = (j_decompress_ptr)calloc(1, sizeof(*cinfo));
+    jerr = (snip_error_mgr *)calloc(1, sizeof(*jerr));
+    if (cinfo == NULL || jerr == NULL) {
+        free(cinfo);
+        free(jerr);
+        return -1;
+    }
+    cinfo->err = jpeg_std_error(&jerr->pub);
+    jerr->pub.error_exit = snip_error_exit;
+    jerr->pub.output_message = snip_output_message;
 
     if (setjmp(jmp) != 0) goto cleanup;
-    jerr.jmpbuf = &jmp;
+    jerr->jmpbuf = &jmp;
 
-    jpeg_create_decompress(&cinfo);
+    jpeg_create_decompress(cinfo);
     created = 1;
     fp = fopen(path, "rb");
     if (fp == NULL) goto cleanup;
-    jpeg_stdio_src(&cinfo, fp);
-    jpeg_read_header(&cinfo, TRUE);
+    jpeg_stdio_src(cinfo, fp);
+    jpeg_read_header(cinfo, TRUE);
 
-    result[0] = (int)cinfo.image_width;
-    result[1] = (int)cinfo.image_height;
-    int hs = (cinfo.num_components == 1) ? 1 : cinfo.max_h_samp_factor;
-    int vs = (cinfo.num_components == 1) ? 1 : cinfo.max_v_samp_factor;
+    result[0] = (int)cinfo->image_width;
+    result[1] = (int)cinfo->image_height;
+    int hs = (cinfo->num_components == 1) ? 1 : cinfo->max_h_samp_factor;
+    int vs = (cinfo->num_components == 1) ? 1 : cinfo->max_v_samp_factor;
     /* iMCU size in samples: max sampling factor x DCT block size.
      * (Lossless coefficient copying never scales the DCT, so DCTSIZE always
      *  applies; field names for scaled sizes differ across JPEG_LIB_VERSION.) */
     result[2] = hs * DCTSIZE; /* iMCU width in samples */
     result[3] = vs * DCTSIZE; /* iMCU height in samples */
-    result[4] = cinfo.progressive_mode ? 1 : 0;
+    result[4] = cinfo->progressive_mode ? 1 : 0;
     /* ロスレス JPEG（SOF3 等）は係数コピー不可：UI 入力で拒否するためフラグとして返す */
-    result[6] = cinfo.master->lossless ? 1 : 0;
+    result[6] = cinfo->master->lossless ? 1 : 0;
     /* 係数展開メモリ推定（MB）：ロスレス切り抜きはソース全体を DCT 係数として読み込む。
      * 総サンプル数 = MCU 列数 × MCU 行数 × MCU あたりサンプル数、1 サンプルは sizeof(JCOEF)。
      * Kotlin 側で端末メモリ予算との比較に使う（正確な値ではないが支配項を覆える）。
@@ -437,15 +442,15 @@ static int do_read_info(const char *path, int result[8]) {
     {
         int64_t mcuW = (int64_t)hs * DCTSIZE;
         int64_t mcuH = (int64_t)vs * DCTSIZE;
-        int64_t mcuCols = ((int64_t)cinfo.image_width + mcuW - 1) / mcuW;
-        int64_t mcuRows = ((int64_t)cinfo.image_height + mcuH - 1) / mcuH;
+        int64_t mcuCols = ((int64_t)cinfo->image_width + mcuW - 1) / mcuW;
+        int64_t mcuRows = ((int64_t)cinfo->image_height + mcuH - 1) / mcuH;
         int64_t samplesPerMcu = 0;
-        if (cinfo.num_components == 1) {
+        if (cinfo->num_components == 1) {
             samplesPerMcu = (int64_t)DCTSIZE2;
         } else {
-            for (int i = 0; i < cinfo.num_components; i++) {
-                samplesPerMcu += (int64_t)cinfo.comp_info[i].h_samp_factor
-                                * cinfo.comp_info[i].v_samp_factor * DCTSIZE2;
+            for (int i = 0; i < cinfo->num_components; i++) {
+                samplesPerMcu += (int64_t)cinfo->comp_info[i].h_samp_factor
+                                * cinfo->comp_info[i].v_samp_factor * DCTSIZE2;
             }
         }
         int64_t estBytes = mcuCols * mcuRows * samplesPerMcu * (int64_t)sizeof(JCOEF);
@@ -464,83 +469,96 @@ static int do_read_info(const char *path, int result[8]) {
 
 cleanup:
     if (fp != NULL) fclose(fp);
-    if (created) jpeg_destroy_decompress(&cinfo);
+    if (created) jpeg_destroy_decompress(cinfo);
+    free(jerr);
+    free(cinfo);
     return rc;
 }
 
 static int do_crop(const char *src, const char *dst, int x, int y, int w, int h,
                    int keep_meta) {
-    struct jpeg_decompress_struct srcinfo;
-    struct jpeg_compress_struct dstinfo;
-    snip_error_mgr jerr_s, jerr_d;
+    /* libjpeg とメタデータを変更する構造体はヒープ上に置く。
+     * longjmp 後の cleanup でも、setjmp 後に変更された自動変数を参照しない。 */
+    j_decompress_ptr srcinfo = NULL;
+    j_compress_ptr dstinfo = NULL;
+    snip_error_mgr *jerr_s = NULL;
+    snip_error_mgr *jerr_d = NULL;
+    snip_meta *meta = NULL;
     jpeg_transform_info xopt;
-    snip_meta meta;
     jvirt_barray_ptr *src_coefs = NULL;
     jvirt_barray_ptr *dst_coefs = NULL;
-    /* setjmp 後に変更され longjmp 後に cleanup で参照する値は volatile 必須
-     * （C 規格上、非 volatile の自動変数は longjmp 後に不定値となる）。 */
     FILE *volatile fs = NULL;
     FILE *volatile fd = NULL;
     volatile int src_created = 0;
     volatile int dst_created = 0;
-    int rc = -1;
+    volatile int rc = -1;
     jmp_buf jmp;
     char spec[64];
 
-    memset(&srcinfo, 0, sizeof(srcinfo));
-    memset(&dstinfo, 0, sizeof(dstinfo));
-    memset(&jerr_s, 0, sizeof(jerr_s));
-    memset(&jerr_d, 0, sizeof(jerr_d));
+    srcinfo = (j_decompress_ptr)calloc(1, sizeof(*srcinfo));
+    dstinfo = (j_compress_ptr)calloc(1, sizeof(*dstinfo));
+    jerr_s = (snip_error_mgr *)calloc(1, sizeof(*jerr_s));
+    jerr_d = (snip_error_mgr *)calloc(1, sizeof(*jerr_d));
+    meta = (snip_meta *)calloc(1, sizeof(*meta));
+    if (srcinfo == NULL || dstinfo == NULL || jerr_s == NULL ||
+        jerr_d == NULL || meta == NULL) {
+        free(srcinfo);
+        free(dstinfo);
+        free(jerr_s);
+        free(jerr_d);
+        free(meta);
+        return -1;
+    }
     memset(&xopt, 0, sizeof(xopt));
 
-    srcinfo.err = jpeg_std_error(&jerr_s.pub);
-    jerr_s.pub.error_exit = snip_error_exit;
-    jerr_s.pub.output_message = snip_output_message;
-    dstinfo.err = jpeg_std_error(&jerr_d.pub);
-    jerr_d.pub.error_exit = snip_error_exit;
-    jerr_d.pub.output_message = snip_output_message;
+    srcinfo->err = jpeg_std_error(&jerr_s->pub);
+    jerr_s->pub.error_exit = snip_error_exit;
+    jerr_s->pub.output_message = snip_output_message;
+    dstinfo->err = jpeg_std_error(&jerr_d->pub);
+    jerr_d->pub.error_exit = snip_error_exit;
+    jerr_d->pub.output_message = snip_output_message;
 
     if (setjmp(jmp) != 0) goto cleanup;
-    jerr_s.jmpbuf = &jmp;
-    jerr_d.jmpbuf = &jmp;
+    jerr_s->jmpbuf = &jmp;
+    jerr_d->jmpbuf = &jmp;
 
-    if (snip_meta_walk(src, &meta) != 0) goto cleanup;
+    if (snip_meta_walk(src, meta) != 0) goto cleanup;
 
     /* メタデータ破棄時は収集済みセグメント（EXIF / ICC / APPn / COM）を
      * すべて解放する。fixup / 書き出しは空となり自然にスキップされる
      * （JFIF APP0 / Adobe APP14 はエンコーダが再導出するため対象外）。 */
     if (!keep_meta) {
-        snip_meta_free(&meta);
+        snip_meta_free(meta);
     }
 
-    jpeg_create_decompress(&srcinfo);
+    jpeg_create_decompress(srcinfo);
     src_created = 1;
     fs = fopen(src, "rb");
     if (fs == NULL) goto cleanup;
-    jpeg_stdio_src(&srcinfo, fs);
+    jpeg_stdio_src(srcinfo, fs);
     /* marker copy handled manually (see snip_meta_*) */
-    jcopy_markers_setup(&srcinfo, JCOPYOPT_NONE);
-    jpeg_read_header(&srcinfo, TRUE);
+    jcopy_markers_setup(srcinfo, JCOPYOPT_NONE);
+    jpeg_read_header(srcinfo, TRUE);
 
     snprintf(spec, sizeof(spec), "%dx%d+%d+%d", w, h, x, y);
     if (!jtransform_parse_crop_spec(&xopt, spec)) goto cleanup;
-    if (!jtransform_request_workspace(&srcinfo, &xopt)) goto cleanup;
+    if (!jtransform_request_workspace(srcinfo, &xopt)) goto cleanup;
 
     /* read source as DCT coefficients */
-    src_coefs = jpeg_read_coefficients(&srcinfo);
+    src_coefs = jpeg_read_coefficients(srcinfo);
 
     /* destination inherits source tables; adjust for the crop region */
-    jpeg_create_compress(&dstinfo);
+    jpeg_create_compress(dstinfo);
     dst_created = 1;
-    jpeg_copy_critical_parameters(&srcinfo, &dstinfo);
+    jpeg_copy_critical_parameters(srcinfo, dstinfo);
     /* always emit progressive JPEG (coefficients untouched: lossless) */
-    jpeg_simple_progression(&dstinfo);
+    jpeg_simple_progression(dstinfo);
     /* Huffman テーブルを最適化して再生成する（DCT 係数は変更しない） */
-    dstinfo.optimize_coding = TRUE;
-    dst_coefs = jtransform_adjust_parameters(&srcinfo, &dstinfo, src_coefs, &xopt);
+    dstinfo->optimize_coding = TRUE;
+    dst_coefs = jtransform_adjust_parameters(srcinfo, dstinfo, src_coefs, &xopt);
 
     /* EXIF の寸法を実際の出力サイズへ更新し、切り抜き前のサムネイルを除去する */
-    fixup_exif_after_crop(meta.exif, meta.exif_len,
+    fixup_exif_after_crop(meta->exif, meta->exif_len,
                           (uint32_t)xopt.output_width, (uint32_t)xopt.output_height);
 
     /* coefficients are fully consumed; close the input before writing */
@@ -549,21 +567,24 @@ static int do_crop(const char *src, const char *dst, int x, int y, int w, int h,
 
     fd = fopen(dst, "wb");
     if (fd == NULL) goto cleanup;
-    jpeg_stdio_dest(&dstinfo, fd);
-    jpeg_write_coefficients(&dstinfo, dst_coefs);
-    snip_meta_write(&dstinfo, &meta);
-    jtransform_execute_transformation(&srcinfo, &dstinfo, src_coefs, &xopt);
-    jpeg_finish_compress(&dstinfo);
+    jpeg_stdio_dest(dstinfo, fd);
+    jpeg_write_coefficients(dstinfo, dst_coefs);
+    snip_meta_write(dstinfo, meta);
+    jtransform_execute_transformation(srcinfo, dstinfo, src_coefs, &xopt);
+    jpeg_finish_compress(dstinfo);
     rc = 0;
 
 cleanup:
     if (fs != NULL) fclose(fs);
     if (fd != NULL) fclose(fd);
-    if (dst_created) jpeg_destroy_compress(&dstinfo);
-    if (src_created) jpeg_destroy_decompress(&srcinfo);
-    snip_meta_free(&meta);
-    (void)src_coefs;
-    (void)dst_coefs;
+    if (dst_created) jpeg_destroy_compress(dstinfo);
+    if (src_created) jpeg_destroy_decompress(srcinfo);
+    snip_meta_free(meta);
+    free(meta);
+    free(jerr_d);
+    free(jerr_s);
+    free(dstinfo);
+    free(srcinfo);
     return rc;
 }
 
