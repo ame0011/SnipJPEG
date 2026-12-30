@@ -16,15 +16,11 @@ internal object JpegTestSupport {
 
     private fun u8(b: ByteArray, i: Int): Int = b[i].toInt() and 0xFF
 
-    /** SOI の直後（先頭が APP0 ならその直後）に APPn/COM セグメントを挿入する。 */
-    fun injectSegments(jpeg: ByteArray, vararg segments: Segment): ByteArray {
-        require(jpeg.size >= 4 && u8(jpeg, 0) == 0xFF && u8(jpeg, 1) == 0xD8)
-        var insertAt = 2
-        // JFIF APP0 がある場合はその直後に入れ、APP0 を先頭に保つ
-        if (jpeg.size >= 6 && u8(jpeg, 2) == 0xFF && u8(jpeg, 3) == 0xE0) {
-            val len = (u8(jpeg, 4) shl 8) or u8(jpeg, 5)
-            if (len >= 2 && 4 + len <= jpeg.size) insertAt = 4 + len
-        }
+    private fun insertSegments(
+        jpeg: ByteArray,
+        insertAt: Int,
+        segments: Array<out Segment>,
+    ): ByteArray {
         val out = ByteArrayOutputStream(jpeg.size + segments.sumOf { it.payload.size + 4 })
         out.write(jpeg, 0, insertAt)
         for (seg in segments) {
@@ -37,6 +33,30 @@ internal object JpegTestSupport {
         }
         out.write(jpeg, insertAt, jpeg.size - insertAt)
         return out.toByteArray()
+    }
+
+    /** SOI の直後（先頭が APP0 ならその直後）に APPn/COM セグメントを挿入する。 */
+    fun injectSegments(jpeg: ByteArray, vararg segments: Segment): ByteArray {
+        require(jpeg.size >= 4 && u8(jpeg, 0) == 0xFF && u8(jpeg, 1) == 0xD8)
+        var insertAt = 2
+        // JFIF APP0 がある場合はその直後に入れ、APP0 を先頭に保つ
+        if (jpeg.size >= 6 && u8(jpeg, 2) == 0xFF && u8(jpeg, 3) == 0xE0) {
+            val len = (u8(jpeg, 4) shl 8) or u8(jpeg, 5)
+            if (len >= 2 && 4 + len <= jpeg.size) insertAt = 4 + len
+        }
+        return insertSegments(jpeg, insertAt, segments)
+    }
+
+    /** 最初のスキャンと2番目のスキャンの間に APPn/COM セグメントを挿入する。 */
+    fun injectSegmentsBetweenScans(jpeg: ByteArray, vararg segments: Segment): ByteArray {
+        require(jpeg.size >= 4 && u8(jpeg, 0) == 0xFF && u8(jpeg, 1) == 0xD8)
+        val scanOffsets = mutableListOf<Int>()
+        for (i in 2 until (jpeg.size - 1)) {
+            // 有効な JPEG のエントロピーデータでは FF は FF00 に stuffing される
+            if (u8(jpeg, i) == 0xFF && u8(jpeg, i + 1) == 0xDA) scanOffsets += i
+        }
+        require(scanOffsets.size >= 2) { "2 scans are required" }
+        return insertSegments(jpeg, scanOffsets[1], segments)
     }
 
     /** SOI 以降、SOS (0xDA) までに現れるマーカーセグメントを列挙する。 */

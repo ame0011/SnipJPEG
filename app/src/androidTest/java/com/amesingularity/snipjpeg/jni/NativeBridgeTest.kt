@@ -81,6 +81,19 @@ class NativeBridgeTest {
     }
 
     @Test
+    fun readInfo_readsExifBetweenProgressiveScans() {
+        val jpeg = JpegTestSupport.injectSegmentsBetweenScans(
+            asset("progressive_64x64.jpg"),
+            Segment(0xE1, JpegTestSupport.exifOrientationPayload(6)),
+            Segment(0xFE, "between-scans".toByteArray(Charsets.US_ASCII)),
+        )
+        val f = tempFile("progressive_between_scans.jpg", jpeg)
+        val info = NativeBridge.readInfo(f.path)
+        assertNotNull(info)
+        assertEquals(6, info!![5])
+    }
+
+    @Test
     fun readInfo_returnsNullForNonJpeg() {
         val f = tempFile("not.jpg", "not a jpeg".toByteArray())
         assertNull(NativeBridge.readInfo(f.path))
@@ -271,6 +284,49 @@ class NativeBridgeTest {
         assertTrue("non-ICC APP2 not preserved", app2.any { it.payload.contentEquals(nonIccApp2) })
         val comSegments = JpegTestSupport.segmentsWithMarker(out, 0xFE)
         assertTrue("COM not preserved", comSegments.any { it.payload.contentEquals(com) })
+    }
+
+    @Test
+    fun crop_preservesMetadataBetweenProgressiveScans() {
+        val exif = JpegTestSupport.exifWithDimensionsAndThumbnail(64, 64)
+        val icc = "ICC_PROFILE".toByteArray(Charsets.US_ASCII) +
+            byteArrayOf(0, 1, 1) +
+            ByteArray(16) { (it + 1).toByte() }
+        val com = "between-scans-comment".toByteArray(Charsets.US_ASCII)
+        val srcBytes = JpegTestSupport.injectSegmentsBetweenScans(
+            asset("progressive_64x64.jpg"),
+            Segment(0xE1, exif),
+            Segment(0xE2, icc),
+            Segment(0xFE, com),
+        )
+        val src = tempFile("progressive_meta_src.jpg", srcBytes)
+        val dst = tempFile("progressive_meta_dst.jpg")
+        assertEquals(0, NativeBridge.crop(src.path, dst.path, 16, 16, 32, 32, true))
+
+        val out = dst.readBytes()
+        val exifSegments = JpegTestSupport.segmentsWithMarker(out, 0xE1)
+            .filter { JpegTestSupport.startsWith(it.payload, JpegTestSupport.exifPrefix) }
+        assertEquals("Exif APP1 count", 1, exifSegments.size)
+        val outExif = exifSegments.single().payload
+        assertEquals(32L, JpegTestSupport.readExifTag(outExif, 0x0100))
+        assertEquals(32L, JpegTestSupport.readExifTag(outExif, 0x0101))
+        assertEquals(
+            32L,
+            JpegTestSupport.readExifTag(outExif, 0xA002, followExifIfd = true),
+        )
+        assertEquals(
+            32L,
+            JpegTestSupport.readExifTag(outExif, 0xA003, followExifIfd = true),
+        )
+        assertEquals(0L, JpegTestSupport.readExifNextIfdOffset(outExif))
+        assertFalse(
+            "thumbnail bytes remain",
+            JpegTestSupport.containsBytes(outExif, JpegTestSupport.thumbnailMarker),
+        )
+        val app2 = JpegTestSupport.segmentsWithMarker(out, 0xE2)
+        assertTrue("ICC APP2 between scans not preserved", app2.any { it.payload.contentEquals(icc) })
+        val comSegments = JpegTestSupport.segmentsWithMarker(out, 0xFE)
+        assertTrue("COM between scans not preserved", comSegments.any { it.payload.contentEquals(com) })
     }
 
     @Test

@@ -8,14 +8,11 @@
  * always encoded as progressive JPEG via jpeg_simple_progression(); the
  * original Huffman tables are re-derived by the encoder's optimization pass.
  *
- * Metadata is walked from the source and re-injected into the output, since
- * jcopy marker support is disabled here (deterministic metadata preservation):
+ * Metadata is saved by libjpeg-turbo's marker list, including COM/APPn segments
+ * between progressive scans, and copied to the output with jcopy_markers_execute():
  * EXIF (APP1), non-Exif APP1 (XMP etc.), ICC (APP2), non-ICC APP2 (MPF/FPXR
  * etc.), COM (0xFE, each segment kept individually) and the remaining generic
- * APPn segments - APP0 other than the JFIF header itself (JFXX extensions
- * etc.), APP3-APP13, APP15, and APP14 other than the Adobe marker. The JFIF
- * APP0 / Adobe APP14 headers are instead re-derived by the encoder from the
- * detected colorspace.
+ * APPn segments. The encoder handles duplicate JFIF APP0 / Adobe APP14 headers.
  *
  * The Exif APP1 payload is adjusted in place after cropping: the stored image
  * dimensions (IFD0 ImageWidth/ImageLength, ExifIFD PixelX/YDimension) are
@@ -65,7 +62,7 @@ static void snip_output_message(j_common_ptr cinfo) {
     __android_log_print(ANDROID_LOG_WARN, NLOG_TAG, "libjpeg: %s", buf);
 }
 
-/* ---------- metadata preserved across crop (EXIF / ICC / APPn / COM) ---------- */
+/* ---------- metadata walking for readInfo (EXIF / ICC / APPn / COM) ---------- */
 
 typedef struct {
     unsigned char *exif;
@@ -127,8 +124,71 @@ static int snip_meta_grow_appn(snip_meta *m) {
     return snip_meta_grow(&m->appn, &m->appn_len, m->appn_count);
 }
 
-/* Walk JPEG segments up to SOS, stashing EXIF(APP1)/ICC(APP2)/COM payloads
- * and generic APPn segments (see snip_meta). */
+/** Copy one marker payload. malloc(0) may return NULL for a valid empty marker. */
+static unsigned char *snip_meta_copy(const unsigned char *data, size_t len) {
+    unsigned char *copy = (unsigned char *)malloc(len == 0 ? 1 : len);
+    if (copy == NULL) return NULL;
+    if (len > 0) memcpy(copy, data, len);
+    return copy;
+}
+
+/** Store one COM/APPn payload in [m]. Returns 0 only on allocation failure. */
+static int snip_meta_add(snip_meta *m, int marker,
+                         const unsigned char *data, size_t len) {
+    if (marker == JPEG_APP0 + 1 && len >= 6 &&
+        memcmp(data, "Exif\0\0", 6) == 0) {
+        /* readInfo uses the last EXIF segment, as before. */
+        unsigned char *copy = snip_meta_copy(data, len);
+        if (copy == NULL) return 0;
+        free(m->exif);
+        m->exif = copy;
+        m->exif_len = len;
+        return 1;
+    }
+    if (marker == JPEG_APP0 + 2 && len >= 12 &&
+        memcmp(data, "ICC_PROFILE", 11) == 0) {
+        if (!snip_meta_grow(&m->icc, &m->icc_len, m->icc_count)) return 0;
+        unsigned char *copy = snip_meta_copy(data, len);
+        if (copy == NULL) return 0;
+        m->icc[m->icc_count] = copy;
+        m->icc_len[m->icc_count] = len;
+        m->icc_count++;
+        return 1;
+    }
+    if (marker == JPEG_COM) {
+        if (!snip_meta_grow(&m->com, &m->com_len, m->com_count)) return 0;
+        unsigned char *copy = snip_meta_copy(data, len);
+        if (copy == NULL) return 0;
+        m->com[m->com_count] = copy;
+        m->com_len[m->com_count] = len;
+        m->com_count++;
+        return 1;
+    }
+    if (marker >= JPEG_APP0 && marker <= JPEG_APP0 + 15) {
+        /* JFIF and Adobe headers are re-derived by the encoder. */
+        int keep = 1;
+        if (marker == JPEG_APP0)
+            keep = (len < 5 || memcmp(data, "JFIF\0", 5) != 0);
+        else if (marker == JPEG_APP0 + 14)
+            keep = (len < 5 || memcmp(data, "Adobe", 5) != 0);
+        if (!keep) return 1;
+        if (!snip_meta_grow_appn(m)) return 0;
+        unsigned char *copy = snip_meta_copy(data, len);
+        if (copy == NULL) return 0;
+        m->appn_marker[m->appn_count] = marker;
+        m->appn[m->appn_count] = copy;
+        m->appn_len[m->appn_count] = len;
+        m->appn_count++;
+        return 1;
+    }
+    return 1;
+}
+
+/**
+ * Walk the complete JPEG marker stream, including markers between scans.
+ * Entropy-coded data is skipped without decoding it. This is used by readInfo
+ * to find EXIF orientation without allocating the full coefficient array.
+ */
 static int snip_meta_walk(const char *path, snip_meta *m) {
     memset(m, 0, sizeof(*m));
     FILE *f = fopen(path, "rb");
@@ -138,85 +198,72 @@ static int snip_meta_walk(const char *path, snip_meta *m) {
     int c2 = fgetc(f);
     if (c1 != 0xFF || c2 != 0xD8) { fclose(f); return -1; } /* SOI */
 
+    int in_scan = 0;
+    int c, next;
+    unsigned char lenbuf[2];
+    long len, payload_len;
+
     for (;;) {
-        int c = fgetc(f);
-        if (c != 0xFF) break;
-        while ((c = fgetc(f)) == 0xFF) { /* fill bytes */ }
-        if (c == EOF) break;
-        if (c == 0xD9 || c == 0xDA) break; /* EOI / SOS: entropy data follows */
-        if ((c >= 0xD0 && c <= 0xD7) || c == 0x01) continue; /* standalone markers */
+        c = fgetc(f);
+        if (c == EOF) goto fail;
 
-        unsigned char lenbuf[2];
-        if (fread(lenbuf, 1, 2, f) != 2) break;
-        long len = ((long)lenbuf[0] << 8) | lenbuf[1];
-        if (len < 2) break;
-        long payload_len = len - 2;
-        unsigned char *buf = (unsigned char *)malloc((size_t)payload_len);
-        if (buf == NULL) break;
-        if ((long)fread(buf, 1, (size_t)payload_len, f) != payload_len) {
+        if (in_scan) {
+            if (c != 0xFF) continue; /* entropy-coded data */
+            next = fgetc(f);
+            while (next == 0xFF) next = fgetc(f); /* fill bytes */
+            if (next == EOF) goto fail;
+            /* FF00 is a stuffed data byte; RSTn/TEM do not end the scan. */
+            if (next == 0x00 || (next >= 0xD0 && next <= 0xD7) || next == 0x01)
+                continue;
+            c = next; /* another marker ends the current scan */
+            in_scan = 0;
+        } else {
+            if (c != 0xFF) goto fail;
+            next = fgetc(f);
+            while (next == 0xFF) next = fgetc(f); /* fill bytes */
+            if (next == EOF) goto fail;
+            c = next;
+        }
+
+        if (c == 0xD9) break; /* EOI */
+        if (c == 0xD8 || c == 0x01 || (c >= 0xD0 && c <= 0xD7)) continue;
+        if (c == 0x00) goto fail; /* stuffed bytes are only valid in scan data */
+
+        if (fread(lenbuf, 1, 2, f) != 2) goto fail;
+        len = ((long)lenbuf[0] << 8) | lenbuf[1];
+        if (len < 2) goto fail;
+        payload_len = len - 2;
+
+        if (c == 0xDA) { /* SOS header; entropy data follows */
+            if (fseek(f, payload_len, SEEK_CUR) != 0) goto fail;
+            in_scan = 1;
+            continue;
+        }
+
+        if ((c >= 0xE0 && c <= 0xEF) || c == 0xFE) {
+            size_t payload_size = (size_t)payload_len;
+            unsigned char *buf = (unsigned char *)malloc(payload_size == 0 ? 1 : payload_size);
+            if (buf == NULL) goto fail;
+            if (fread(buf, 1, payload_size, f) != payload_size) {
+                free(buf);
+                goto fail;
+            }
+            if (!snip_meta_add(m, c, buf, payload_size)) {
+                free(buf);
+                goto fail;
+            }
             free(buf);
-            break;
+        } else if (fseek(f, payload_len, SEEK_CUR) != 0) {
+            goto fail;
         }
-
-        if (c == 0xE1 && payload_len >= 6 && memcmp(buf, "Exif\0\0", 6) == 0) {
-            /* 複数の Exif APP1 がある場合は最後の 1 つを採用する（旧バッファは解放） */
-            free(m->exif);
-            m->exif = buf;
-            m->exif_len = (size_t)payload_len;
-            buf = NULL;
-        } else if (c == 0xE2 && payload_len >= 12 && memcmp(buf, "ICC_PROFILE", 11) == 0) {
-            if (snip_meta_grow(&m->icc, &m->icc_len, m->icc_count)) {
-                m->icc[m->icc_count] = buf;
-                m->icc_len[m->icc_count] = (size_t)payload_len;
-                m->icc_count++;
-                buf = NULL;
-            }
-        } else if (c == 0xFE) {
-            if (snip_meta_grow(&m->com, &m->com_len, m->com_count)) {
-                m->com[m->com_count] = buf;
-                m->com_len[m->com_count] = (size_t)payload_len;
-                m->com_count++;
-                buf = NULL;
-            }
-        } else if (c >= 0xE0 && c <= 0xEF) {
-            /* Generic APPn segments:
-             * - APP0: keep only when it is not the JFIF header itself (JFXX
-             *   extensions / private APP0); the encoder re-emits JFIF APP0.
-             * - APP1/APP2: non-Exif APP1 (XMP etc.) and non-ICC APP2
-             *   (MPF/FPXR etc.) also land here and are preserved.
-             * - APP14: keep only when it does not start with "Adobe" (the
-             *   real Adobe APP14 is re-derived by the encoder, mirroring the
-             *   duplicate rejection in jcopy_markers_execute()).
-             * - APP3-APP13 / APP15: keep all.
-             */
-            int keep = 1;
-            if (c == 0xE0)
-                keep = (payload_len < 5 || memcmp(buf, "JFIF\0", 5) != 0);
-            else if (c == 0xEE)
-                keep = (payload_len < 5 || memcmp(buf, "Adobe", 5) != 0);
-            if (keep && snip_meta_grow_appn(m)) {
-                m->appn_marker[m->appn_count] = c;
-                m->appn[m->appn_count] = buf;
-                m->appn_len[m->appn_count] = (size_t)payload_len;
-                m->appn_count++;
-                buf = NULL;
-            }
-        }
-        free(buf);
     }
+
     fclose(f);
     return 0;
-}
 
-static void snip_meta_write(j_compress_ptr cinfo, const snip_meta *m) {
-    if (m->exif != NULL)
-        jpeg_write_marker(cinfo, JPEG_APP0 + 1, m->exif, (unsigned int)m->exif_len);
-    for (int i = 0; i < m->icc_count; i++)
-        jpeg_write_marker(cinfo, JPEG_APP0 + 2, m->icc[i], (unsigned int)m->icc_len[i]);
-    for (int i = 0; i < m->appn_count; i++)
-        jpeg_write_marker(cinfo, m->appn_marker[i], m->appn[i], (unsigned int)m->appn_len[i]);
-    for (int i = 0; i < m->com_count; i++)
-        jpeg_write_marker(cinfo, JPEG_COM, m->com[i], (unsigned int)m->com_len[i]);
+fail:
+    fclose(f);
+    return -1;
 }
 
 /* ---------- EXIF orientation parsing (IFD0 tag 0x0112) ---------- */
@@ -458,12 +505,12 @@ static int do_read_info(const char *path, int result[8]) {
     }
     {
         snip_meta meta;
-        if (snip_meta_walk(path, &meta) == 0) {
+        int walk_rc = snip_meta_walk(path, &meta);
+        if (walk_rc == 0)
             result[5] = parse_orientation(meta.exif, meta.exif_len);
-            snip_meta_free(&meta);
-        } else {
+        else
             result[5] = 1;
-        }
+        snip_meta_free(&meta);
     }
     rc = 0;
 
@@ -477,13 +524,12 @@ cleanup:
 
 static int do_crop(const char *src, const char *dst, int x, int y, int w, int h,
                    int keep_meta) {
-    /* libjpeg とメタデータを変更する構造体はヒープ上に置く。
+    /* libjpeg が変更する構造体はヒープ上に置く。
      * longjmp 後の cleanup でも、setjmp 後に変更された自動変数を参照しない。 */
     j_decompress_ptr srcinfo = NULL;
     j_compress_ptr dstinfo = NULL;
     snip_error_mgr *jerr_s = NULL;
     snip_error_mgr *jerr_d = NULL;
-    snip_meta *meta = NULL;
     jpeg_transform_info xopt;
     jvirt_barray_ptr *src_coefs = NULL;
     jvirt_barray_ptr *dst_coefs = NULL;
@@ -499,14 +545,11 @@ static int do_crop(const char *src, const char *dst, int x, int y, int w, int h,
     dstinfo = (j_compress_ptr)calloc(1, sizeof(*dstinfo));
     jerr_s = (snip_error_mgr *)calloc(1, sizeof(*jerr_s));
     jerr_d = (snip_error_mgr *)calloc(1, sizeof(*jerr_d));
-    meta = (snip_meta *)calloc(1, sizeof(*meta));
-    if (srcinfo == NULL || dstinfo == NULL || jerr_s == NULL ||
-        jerr_d == NULL || meta == NULL) {
+    if (srcinfo == NULL || dstinfo == NULL || jerr_s == NULL || jerr_d == NULL) {
         free(srcinfo);
         free(dstinfo);
         free(jerr_s);
         free(jerr_d);
-        free(meta);
         return -1;
     }
     memset(&xopt, 0, sizeof(xopt));
@@ -522,22 +565,13 @@ static int do_crop(const char *src, const char *dst, int x, int y, int w, int h,
     jerr_s->jmpbuf = &jmp;
     jerr_d->jmpbuf = &jmp;
 
-    if (snip_meta_walk(src, meta) != 0) goto cleanup;
-
-    /* メタデータ破棄時は収集済みセグメント（EXIF / ICC / APPn / COM）を
-     * すべて解放する。fixup / 書き出しは空となり自然にスキップされる
-     * （JFIF APP0 / Adobe APP14 はエンコーダが再導出するため対象外）。 */
-    if (!keep_meta) {
-        snip_meta_free(meta);
-    }
-
     jpeg_create_decompress(srcinfo);
     src_created = 1;
     fs = fopen(src, "rb");
     if (fs == NULL) goto cleanup;
     jpeg_stdio_src(srcinfo, fs);
-    /* marker copy handled manually (see snip_meta_*) */
-    jcopy_markers_setup(srcinfo, JCOPYOPT_NONE);
+    /* Save COM and every APPn marker, including markers between scans. */
+    jcopy_markers_setup(srcinfo, keep_meta ? JCOPYOPT_ALL : JCOPYOPT_NONE);
     jpeg_read_header(srcinfo, TRUE);
 
     snprintf(spec, sizeof(spec), "%dx%d+%d+%d", w, h, x, y);
@@ -557,9 +591,19 @@ static int do_crop(const char *src, const char *dst, int x, int y, int w, int h,
     dstinfo->optimize_coding = TRUE;
     dst_coefs = jtransform_adjust_parameters(srcinfo, dstinfo, src_coefs, &xopt);
 
-    /* EXIF の寸法を実際の出力サイズへ更新し、切り抜き前のサムネイルを除去する */
-    fixup_exif_after_crop(meta->exif, meta->exif_len,
-                          (uint32_t)xopt.output_width, (uint32_t)xopt.output_height);
+    /* EXIF の寸法を実際の出力サイズへ更新し、切り抜き前のサムネイルを除去する。
+     * marker_list には全スキャンの APP1 も含まれる。 */
+    if (keep_meta) {
+        for (jpeg_saved_marker_ptr marker = srcinfo->marker_list;
+             marker != NULL; marker = marker->next) {
+            if (marker->marker == JPEG_APP0 + 1 && marker->data_length >= 6 &&
+                memcmp(marker->data, "Exif\0\0", 6) == 0) {
+                fixup_exif_after_crop(marker->data, marker->data_length,
+                                      (uint32_t)xopt.output_width,
+                                      (uint32_t)xopt.output_height);
+            }
+        }
+    }
 
     /* coefficients are fully consumed; close the input before writing */
     fclose(fs);
@@ -569,7 +613,8 @@ static int do_crop(const char *src, const char *dst, int x, int y, int w, int h,
     if (fd == NULL) goto cleanup;
     jpeg_stdio_dest(dstinfo, fd);
     jpeg_write_coefficients(dstinfo, dst_coefs);
-    snip_meta_write(dstinfo, meta);
+    if (keep_meta)
+        jcopy_markers_execute(srcinfo, dstinfo, JCOPYOPT_ALL);
     jtransform_execute_transformation(srcinfo, dstinfo, src_coefs, &xopt);
     jpeg_finish_compress(dstinfo);
     rc = 0;
@@ -579,8 +624,6 @@ cleanup:
     if (fd != NULL) fclose(fd);
     if (dst_created) jpeg_destroy_compress(dstinfo);
     if (src_created) jpeg_destroy_decompress(srcinfo);
-    snip_meta_free(meta);
-    free(meta);
     free(jerr_d);
     free(jerr_s);
     free(dstinfo);
