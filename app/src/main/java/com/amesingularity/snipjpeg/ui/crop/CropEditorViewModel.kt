@@ -1,6 +1,7 @@
 package com.amesingularity.snipjpeg.ui.crop
 
 import android.app.Application
+import android.content.ContentResolver
 import android.content.ContentValues
 import android.graphics.Rect
 import android.net.Uri
@@ -19,6 +20,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.OutputStream
+
+/** MediaStoreへの保存操作をテストから差し替えられるようにする。 */
+internal interface GalleryStore {
+    fun insert(uri: Uri, values: ContentValues): Uri?
+    fun openOutputStream(uri: Uri): OutputStream?
+    fun update(uri: Uri, values: ContentValues): Int
+    fun delete(uri: Uri)
+}
 
 /**
  * エディタ表示に必要なソース画像情報（キャッシュ内パス＋ヘッダ情報）。
@@ -160,15 +170,25 @@ class CropEditorViewModel(app: Application) : AndroidViewModel(app) {
      * DATA に指定して MediaProvider に登録する（呼び出し前に WRITE_EXTERNAL_STORAGE
      * の実行時許可が必要）。
      */
+    private fun insertToGallery(file: File): Uri? =
+        insertToGallery(
+            file,
+            ContentResolverGalleryStore(getApplication<Application>().contentResolver),
+            Build.VERSION.SDK_INT,
+        )
+
     @Suppress("DEPRECATION")
-    private fun insertToGallery(file: File): Uri? = runCatching {
+    internal fun insertToGallery(
+        file: File,
+        store: GalleryStore,
+        sdkInt: Int,
+    ): Uri? = runCatching {
         val app = getApplication<Application>()
-        val cr = app.contentResolver
         val displayName = "crop_${System.currentTimeMillis()}.jpg"
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
             put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (sdkInt >= Build.VERSION_CODES.Q) {
                 put(MediaStore.Images.Media.RELATIVE_PATH, RELATIVE_DIR)
                 // 書き込み途中のエントリをギャラリーから見せない（完了時に解除する）
                 put(MediaStore.Images.Media.IS_PENDING, 1)
@@ -183,21 +203,22 @@ class CropEditorViewModel(app: Application) : AndroidViewModel(app) {
                 put(MediaStore.Images.Media.DATA, File(dir, displayName).absolutePath)
             }
         }
-        val uri = cr.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+        val uri = store.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
             ?: return@runCatching null
         try {
             // 出力ストリームへ書き込む。失敗・null ストリーム時は中途エントリを削除して null 扱いにする
-            cr.openOutputStream(uri)?.use { os -> file.inputStream().use { it.copyTo(os) } }
+            store.openOutputStream(uri)?.use { os -> file.inputStream().use { it.copyTo(os) } }
                 ?: error("openOutputStream returned null")
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (sdkInt >= Build.VERSION_CODES.Q) {
                 val done = ContentValues().apply {
                     put(MediaStore.Images.Media.IS_PENDING, 0)
                 }
-                cr.update(uri, done, null, null)
+                val updated = store.update(uri, done)
+                if (updated != 1) error("IS_PENDING update failed: $updated")
             }
             uri
         } catch (t: Throwable) {
-            cr.delete(uri, null, null)
+            store.delete(uri)
             throw t
         }
     }.getOrNull()
@@ -225,6 +246,22 @@ class CropEditorViewModel(app: Application) : AndroidViewModel(app) {
 
         /** API 28 以下の保存先ディレクトリ名（Pictures 配下）。 */
         private const val LEGACY_DIR_NAME = "SnipJPEG"
+    }
+}
+
+private class ContentResolverGalleryStore(
+    private val cr: ContentResolver,
+) : GalleryStore {
+    override fun insert(uri: Uri, values: ContentValues): Uri? =
+        cr.insert(uri, values)
+
+    override fun openOutputStream(uri: Uri): OutputStream? = cr.openOutputStream(uri)
+
+    override fun update(uri: Uri, values: ContentValues): Int =
+        cr.update(uri, values, null, null)
+
+    override fun delete(uri: Uri) {
+        cr.delete(uri, null, null)
     }
 }
 

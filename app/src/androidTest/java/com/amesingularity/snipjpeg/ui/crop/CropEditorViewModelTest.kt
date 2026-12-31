@@ -1,0 +1,90 @@
+package com.amesingularity.snipjpeg.ui.crop
+
+import android.app.Application
+import android.content.ContentValues
+import android.net.Uri
+import android.os.Build
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.OutputStream
+
+@RunWith(AndroidJUnit4::class)
+class CropEditorViewModelTest {
+
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context = instrumentation.targetContext
+    private val tempFiles = mutableListOf<File>()
+
+    @After
+    fun cleanup() {
+        tempFiles.forEach { it.delete() }
+        tempFiles.clear()
+    }
+
+    private fun tempFile(name: String, bytes: ByteArray): File {
+        val dir = File(context.cacheDir, "gallery-test").apply { mkdirs() }
+        val file = File(dir, name)
+        file.writeBytes(bytes)
+        tempFiles += file
+        return file
+    }
+
+    private fun viewModel(): CropEditorViewModel =
+        CropEditorViewModel(context.applicationContext as Application)
+
+    @Test
+    fun insertToGallery_returnsNullWhenPendingUpdateReturnsZero() {
+        val source = tempFile("source-zero.jpg", byteArrayOf(1, 2, 3, 4))
+        val store = FakeGalleryStore(updateResult = 0)
+
+        val result = viewModel().insertToGallery(source, store, Build.VERSION_CODES.Q)
+
+        assertNull("updateが0行でも保存成功とならない", result)
+        assertEquals("updateを呼ぶ", 1, store.updateCount)
+        assertEquals("失敗した中途エントリを削除する", 1, store.deleteCount)
+    }
+
+    @Test
+    fun insertToGallery_returnsUriWhenPendingUpdateSucceeds() {
+        val sourceBytes = byteArrayOf(1, 2, 3, 4)
+        val source = tempFile("source-success.jpg", sourceBytes)
+        val store = FakeGalleryStore(updateResult = 1)
+
+        val result = viewModel().insertToGallery(source, store, Build.VERSION_CODES.Q)
+
+        assertEquals(store.insertedUri, result)
+        assertEquals(1, store.updateCount)
+        assertEquals(0, store.deleteCount)
+        assertTrue(store.output.toByteArray().contentEquals(sourceBytes))
+    }
+
+    private class FakeGalleryStore(
+        private val updateResult: Int,
+    ) : GalleryStore {
+        val insertedUri: Uri = Uri.parse("content://test.gallery/item/1")
+        val output = ByteArrayOutputStream()
+        var updateCount: Int = 0
+        var deleteCount: Int = 0
+
+        override fun insert(uri: Uri, values: ContentValues): Uri? = insertedUri
+
+        override fun openOutputStream(uri: Uri): OutputStream? = output
+
+        override fun update(uri: Uri, values: ContentValues): Int {
+            updateCount++
+            return updateResult
+        }
+
+        override fun delete(uri: Uri) {
+            deleteCount++
+        }
+    }
+}
