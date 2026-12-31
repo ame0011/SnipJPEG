@@ -4,12 +4,15 @@ import android.app.Application
 import android.content.ContentValues
 import android.net.Uri
 import android.os.Build
+import android.provider.MediaStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
@@ -64,6 +67,47 @@ class CropEditorViewModelTest {
         assertEquals(1, store.updateCount)
         assertEquals(0, store.deleteCount)
         assertTrue(store.output.toByteArray().contentEquals(sourceBytes))
+    }
+
+    @Test
+    fun insertToGallery_realMediaStore_clearsPending() {
+        assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+        val sourceBytes = instrumentation.context.assets.open("baseline_64x64.jpg").use { it.readBytes() }
+        val source = tempFile("real-source-${System.nanoTime()}.jpg", sourceBytes)
+        val resolver = context.contentResolver
+        var savedUri: Uri? = null
+
+        try {
+            savedUri = viewModel().insertToGallery(
+                source,
+                ContentResolverGalleryStore(resolver),
+                Build.VERSION.SDK_INT,
+            )
+            assertNotNull("実機MediaStoreへの保存に失敗", savedUri)
+            val uri = savedUri!!
+
+            val cursor = resolver.query(
+                uri,
+                arrayOf(MediaStore.Images.Media.IS_PENDING),
+                null,
+                null,
+                null,
+            )
+            assertNotNull("保存エントリをクエリできない", cursor)
+            cursor!!.use {
+                assertTrue("保存エントリが見つからない", it.moveToFirst())
+                val column = it.getColumnIndexOrThrow(MediaStore.Images.Media.IS_PENDING)
+                assertEquals("IS_PENDINGが解除されていない", 0, it.getInt(column))
+            }
+
+            val input = resolver.openInputStream(uri)
+            assertNotNull("保存内容を読めない", input)
+            input!!.use {
+                assertTrue("保存内容が一致しない", it.readBytes().contentEquals(sourceBytes))
+            }
+        } finally {
+            savedUri?.let { resolver.delete(it, null, null) }
+        }
     }
 
     private class FakeGalleryStore(

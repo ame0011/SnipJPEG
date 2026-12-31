@@ -249,7 +249,7 @@ class CropEditorViewModel(app: Application) : AndroidViewModel(app) {
     }
 }
 
-private class ContentResolverGalleryStore(
+internal class ContentResolverGalleryStore(
     private val cr: ContentResolver,
 ) : GalleryStore {
     override fun insert(uri: Uri, values: ContentValues): Uri? =
