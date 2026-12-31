@@ -7,6 +7,8 @@ import android.os.Build
 import android.provider.MediaStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -108,6 +110,54 @@ class CropEditorViewModelTest {
         } finally {
             savedUri?.let { resolver.delete(it, null, null) }
         }
+    }
+
+    @Test
+    fun load_ignoresStaleSuccess() {
+        val vm = viewModel()
+        val oldResult = CompletableDeferred<IntArray?>()
+        val newResult = CompletableDeferred<IntArray?>()
+
+        val oldJob = vm.load("old.jpg") { oldResult.await() }
+        val newJob = vm.load("new.jpg") { newResult.await() }
+        assertNotNull(oldJob)
+        assertNotNull(newJob)
+
+        newResult.complete(intArrayOf(64, 64, 8, 8, 0, 1, 1, 0))
+        runBlocking { newJob!!.join() }
+        assertReady(vm, "new.jpg")
+
+        // 古い読み込みが最後に完了しても、新しい状態を上書きしてはいけない。
+        oldResult.complete(intArrayOf(32, 32, 8, 8, 0, 1, 1, 0))
+        runBlocking { oldJob!!.join() }
+        assertReady(vm, "new.jpg")
+    }
+
+    @Test
+    fun load_ignoresStaleFailure() {
+        val vm = viewModel()
+        val oldResult = CompletableDeferred<IntArray?>()
+        val newResult = CompletableDeferred<IntArray?>()
+
+        val oldJob = vm.load("old.jpg") { oldResult.await() }
+        val newJob = vm.load("new.jpg") { newResult.await() }
+        assertNotNull(oldJob)
+        assertNotNull(newJob)
+
+        newResult.complete(intArrayOf(64, 64, 8, 8, 0, 1, 1, 0))
+        runBlocking { newJob!!.join() }
+        assertReady(vm, "new.jpg")
+
+        oldResult.complete(null)
+        runBlocking { oldJob!!.join() }
+        assertReady(vm, "new.jpg")
+        assertNull("古い失敗が loadedPath を解除しない", vm.load("new.jpg") { newResult.await() })
+    }
+
+    private fun assertReady(vm: CropEditorViewModel, path: String) {
+        val ready = vm.uiState.value as? CropEditorViewModel.UiState.Ready
+        assertNotNull("読み込みが Ready になっていない", ready)
+        assertEquals(path, ready!!.source.path)
     }
 
     private class FakeGalleryStore(

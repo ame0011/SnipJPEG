@@ -14,6 +14,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.amesingularity.snipjpeg.jni.NativeBridge
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -59,15 +60,27 @@ class CropEditorViewModel(app: Application) : AndroidViewModel(app) {
     val uiState: StateFlow<UiState> = _uiState.asStateFlow()
 
     private var loadedPath: String? = null
+    private var loadGeneration = 0
 
     /** キャッシュ内ファイルからヘッダ情報を読み、エディタ表示可能な状態にする。 */
     fun load(sourcePath: String) {
+        load(sourcePath) { NativeBridge.readInfo(it) }
+    }
+
+    /** 読み込み結果が古い要求のもので上書きされないよう、最新の世代だけを適用する。 */
+    internal fun load(
+        sourcePath: String,
+        infoReader: suspend (String) -> IntArray?,
+    ): Job? {
         // 成功済み・読み込み中の同一パスは再実行しない
-        if (loadedPath == sourcePath) return
+        if (loadedPath == sourcePath) return null
         loadedPath = sourcePath
+        val generation = ++loadGeneration
         _uiState.value = UiState.Loading
-        viewModelScope.launch {
-            val info = withContext(Dispatchers.IO) { NativeBridge.readInfo(sourcePath) }
+        return viewModelScope.launch {
+            val info = withContext(Dispatchers.IO) { infoReader(sourcePath) }
+            if (generation != loadGeneration) return@launch
+
             if (info == null) {
                 // 失敗時は同じパスでの再試行を許可する（Error のまま固定しない）
                 loadedPath = null
