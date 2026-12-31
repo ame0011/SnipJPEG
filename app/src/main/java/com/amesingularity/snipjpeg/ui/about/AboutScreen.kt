@@ -46,6 +46,7 @@ import com.amesingularity.snipjpeg.ui.util.autoMirrored
 private const val REPOSITORY_URL = "https://github.com/ame0011/SnipJPEG"
 private const val ISSUES_URL = "https://github.com/ame0011/SnipJPEG/issues"
 private const val LICENSE_URL = "https://github.com/ame0011/SnipJPEG/blob/main/LICENSE"
+private const val RELEASE_URL = "https://github.com/ame0011/SnipJPEG/releases/tag/v0.1.0"
 
 /**
  * About 画面：アプリのアイコン・名称・バージョンと、リソースへのリンク一覧。
@@ -152,6 +153,7 @@ fun AboutScreen(
                 text = stringResource(R.string.about_born_in),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.clickable { uriHandler.openUri(RELEASE_URL) },
             )
             Spacer(Modifier.height(24.dp))
         }
