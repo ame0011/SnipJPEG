@@ -148,6 +148,12 @@ fun AboutScreen(
                 }
             }
             Spacer(Modifier.height(24.dp))
+            Text(
+                text = stringResource(R.string.about_born_in),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(24.dp))
         }
     }
 }
