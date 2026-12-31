@@ -239,6 +239,70 @@ class AspectRatioTest {
         )
     }
 
+    @Test
+    fun resize_crossedDragAtImageEdge_staysWithinImage() {
+        val src = source(1920, 1080)
+        val con = AspectConstraint(1, 1)
+        // ドラッグがアンカーを越え、かつアンカー端が画像端にある raw 矩形。
+        // 以前は left = -1 / right = width + 1 のような範囲外結果になり得た。
+        val cases = listOf(
+            intArrayOf(2320, 1480, 1920, 1080) to 1, // TL を右下方へ大きく（アンカーが右下端）
+            intArrayOf(0, 100, -300, 300) to 2,      // TR を左方へ大きく（アンカーが左端）
+            intArrayOf(0, 0, -300, -300) to 3,       // BR を左上方へ大きく（アンカーが左上角）
+            intArrayOf(2220, 880, 1920, 1080) to 4,  // BL を右方へ大きく（アンカーが右端）
+        )
+        for ((raw, corner) in cases) {
+            val out = constrainResizeCoords(src, raw[0], raw[1], raw[2], raw[3], corner, con)
+            assertTrue("x bounds: ${out.toList()}", 0 <= out[0] && out[0] < out[2] && out[2] <= src.width)
+            assertTrue("y bounds: ${out.toList()}", 0 <= out[1] && out[1] < out[3] && out[3] <= src.height)
+        }
+    }
+
+    @Test
+    fun invariantsHoldForCrossedDragRects() {
+        val dims = listOf(
+            Triple(1920, 1080, 16 to 16),
+            Triple(1021, 765, 8 to 8),
+            Triple(33, 17, 16 to 16),
+        )
+        val constraints = listOf(
+            AspectConstraint(1, 1),
+            AspectConstraint(4, 3),
+            AspectConstraint(1920, 1080),
+        )
+        val rnd = Random(11L)
+        for ((w, h, mcu) in dims) {
+            val (mw, mh) = mcu
+            val src = source(w, h, mw, mh)
+            repeat(200) {
+                // ジェスチャと同じ作製方法：開始矩形＋大きなオフセットで raw 矩形が
+                // 反転・画像外へはみ出す場合を含む
+                val rl = rnd.nextInt(w)
+                val rt = rnd.nextInt(h)
+                val rr = rl + 1 + rnd.nextInt(w - rl)
+                val rb = rt + 1 + rnd.nextInt(h - rt)
+                val corner = 1 + rnd.nextInt(4)
+                val si = rnd.nextInt(2 * w + 1) - w
+                val sj = rnd.nextInt(2 * h + 1) - h
+                val raw = when (corner) {
+                    1 -> intArrayOf(rl + si, rt + sj, rr, rb)
+                    2 -> intArrayOf(rl, rt + sj, rr + si, rb)
+                    3 -> intArrayOf(rl, rt, rr + si, rb + sj)
+                    else -> intArrayOf(rl + si, rt, rr, rb + sj)
+                }
+                val constraint = constraints[rnd.nextInt(constraints.size)]
+                val out = constrainResizeCoords(src, raw[0], raw[1], raw[2], raw[3], corner, constraint)
+                assertTrue("x bounds: ${out.toList()}", 0 <= out[0] && out[0] < out[2] && out[2] <= w)
+                assertTrue("y bounds: ${out.toList()}", 0 <= out[1] && out[1] < out[3] && out[3] <= h)
+                assertTrue("min size: ${out.toList()}", out[2] - out[0] >= 1 && out[3] - out[1] >= 1)
+                // snapAndClamp を通しても画像内の有効矩形のまま
+                val snapped = snapAndClampCoords(src, out[0], out[1], out[2], out[3])
+                assertTrue("snapped x bounds: ${snapped.toList()}", 0 <= snapped[0] && snapped[2] <= w)
+                assertTrue("snapped y bounds: ${snapped.toList()}", 0 <= snapped[1] && snapped[3] <= h)
+            }
+        }
+    }
+
     // --- 乱数不変条件 ---
 
     @Test

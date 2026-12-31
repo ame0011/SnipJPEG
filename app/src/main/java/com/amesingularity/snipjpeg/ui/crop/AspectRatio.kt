@@ -125,6 +125,9 @@ internal fun constrainMove(src: SourceImage, r: Rect): Rect {
  * スケールしてサイズを決定する。スケール k は「幅到達/拘束幅」「高さ到達/拘束高さ」
  * の大きい方取りで、優勢軸がポインタを追従し他軸が比率に従う（エンベロープ挙動）。
  * 画像内に収まらない場合はアンカーから比率を保った最大矩形へ縮小する。
+ * 結果は常に画像内へクランプする（ドラッグがアンカーを越えてアンカー端が
+ * 画像端にある入力は、アンカー優先の配置では範囲外へはみ出すため、
+ * その場合は境界を優先する）。
  *
  * 丸めは最後に 1 回（誤差 &lt;1px）行い、iMCU 整列は [snapAndClampCoords] に委ねる。
  *
@@ -171,9 +174,11 @@ internal fun constrainResizeCoords(
     }
     w = w.coerceAtLeast(1)
     h = h.coerceAtLeast(1)
-    // アンカーからドラッグ中 corner 側へ張る
-    val left = if (dx >= ax) ax else ax - w
-    val top = if (dy >= ay) ay else ay - h
+    // アンカーからドラッグ中 corner 側へ張り、画像内へクランプする。
+    // ドラッグがアンカーを越えてアンカー端が画像端にある入力は、アンカー優先の
+    // 配置では範囲外へはみ出すため（例: left = -1）、その場合は境界を優先する。
+    val left = (if (dx >= ax) ax else ax - w).coerceIn(0, src.width - w)
+    val top = (if (dy >= ay) ay else ay - h).coerceIn(0, src.height - h)
     return intArrayOf(left, top, left + w, top + h)
 }
 
